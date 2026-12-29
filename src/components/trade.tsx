@@ -318,6 +318,8 @@ export function Trade({ mint }: { mint: string }) {
               <Row label="You receive">{amount(quote.output)} {outputSymbol}</Row>
               <Row label="Minimum received">{amount(quote.minimumOutput)} {outputSymbol}</Row>
               <Row label="Estimated network fee">{devnet ? `Sponsored by Tare when available` : money(quote.networkFeeUsd)}</Row>
+              {quote.tareFeeUsd != null && <Row label={`Tare fee (${(quote.tareFeeBps ?? 0) / 100}%, included)`}>{money(quote.tareFeeUsd)}</Row>}
+              {quote.accountSetupUsd != null && <Row label="Includes one-time account setup">{money(quote.accountSetupUsd)}</Row>}
               {quote.priceImpact != null && <Row label="Price impact">{quote.priceImpact.toFixed(2)}%</Row>}
               <Row label="Route">{quote.route.join(", ") || (quote.provider === "vibed" ? "Vibed" : "Jupiter")}</Row>
               {estimate && <>
@@ -364,6 +366,8 @@ export function Trade({ mint }: { mint: string }) {
         <Row label="Minimum received">{amount(quote.minimumOutput)} {outputSymbol}</Row>
         <Row label="Network">{devnet ? "Solana devnet — test funds" : "Solana mainnet"}</Row>
         <Row label="Estimated network fee">{devnet ? "Sponsored by Tare when available" : money(quote.networkFeeUsd)}</Row>
+        {quote.tareFeeUsd != null && <Row label={`Tare fee (${(quote.tareFeeBps ?? 0) / 100}%, included)`}>{money(quote.tareFeeUsd)}</Row>}
+        {quote.accountSetupUsd != null && <Row label="Includes one-time account setup">{money(quote.accountSetupUsd)}</Row>}
         {estimate && <Row label="Suggested tax reserve">{money(estimate.tax)}</Row>}
         <Row label="Wallet">{short(wallet || "")}</Row>
       </dl>

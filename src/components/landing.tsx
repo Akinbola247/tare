@@ -52,6 +52,7 @@ function Calculator() {
       <Row label="SOL market value">{quote ? money(quote.inputUsd) : "—"}</Row>
       <Row label="USDC received from swap">{quote ? `${amount(quote.output)} USDC` : "—"}</Row>
       <Row label="Estimated network fee">{quote ? money(quote.networkFeeUsd) : "—"}</Row>
+      {quote?.tareFeeUsd != null && <Row label={`Tare fee (${(quote.tareFeeBps ?? 0) / 100}%, already deducted)`}>{money(quote.tareFeeUsd)}</Row>}
       <Row label="Suggested tax reserve" total>{money(tax)}</Row>
     </dl></div>
   </div>;
@@ -131,6 +132,7 @@ export function Landing() {
         <div>
           <details><summary>Is estimated tax removed after a trade?</summary><p>No. The full proceeds arrive in your wallet. Tare calculates a suggested reserve, and you can choose to move money to a separate wallet.</p></details>
           <details><summary>Does Tare hold my money?</summary><p>No. You approve every transaction in your own wallet, and Tare never asks for your private key.</p></details>
+          <details><summary>What does Tare cost?</summary><p>Wallet reviews and tax records are free. Any fee Tare charges on a mainnet swap appears in your quote before you approve it, and you only pay it if the swap succeeds. Solana network fees and virtual card fees are separate.</p></details>
           <details><summary>How accurate are the tax estimates?</summary><p>Tare uses the rate you choose and accounts for recorded gains, losses, and income. Your actual tax depends on your circumstances. You can export your records for a tax professional.</p></details>
           <details><summary>Can I check a wallet without connecting?</summary><p>Yes. Enter any public Solana address to view its current holdings. Connect and sign in to save and manage your transaction history.</p></details>
           <details><summary>Which markets can I trade?</summary><p>Tare lists major Solana assets across several categories and lets you search for other Solana tokens by name or address. Quotes depend on available liquidity.</p></details>
