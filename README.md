@@ -51,7 +51,7 @@ The tax review, wallet scans, and tax records are free.
 
 On mainnet swaps through Jupiter, Tare charges **0.5%**, in USDC. The fee is shown in the quote, already included in the amounts you see, and only paid if the swap succeeds. You also pay Solana's network fee. Virtual cards have separate issuing and top-up fees, shown before you pay.
 
-> **Status:** Mainnet trading, mainnet reserve transfers, and live virtual cards are not switched on yet. Live prices, quotes, wallet reviews, and the full devnet experience are available now.
+> **Status:** Mainnet trading and reserve transfers are live and use real funds. Virtual cards are still in test mode, on devnet.
 
 ---
 

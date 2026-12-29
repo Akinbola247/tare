@@ -146,13 +146,15 @@ test("wallet sign-in persists settings and watchlist and signs out", async ({ pa
     headers: mainnet,
     data: { cluster: "mainnet", destination, asset: "SOL", amount: "0.01" },
   });
-  expect(reserve.status()).toBe(403);
+  // Where trading is on, the empty test wallet is refused for its balance instead.
+  const { tradingEnabled } = await (await page.request.get("/api/session")).json();
+  expect(reserve.status()).toBe(tradingEnabled ? 400 : 403);
 
   const quote = await page.request.post("/api/quote", { headers: mainnet, data: { mint: SOL, side: "buy", amount: "10" } });
   expect(quote.ok()).toBeTruthy();
   const q = await quote.json();
   const build = await page.request.post("/api/trade/build", { headers: mainnet, data: { id: q.id } });
-  expect(build.status()).toBe(403);
+  expect(build.status()).toBe(tradingEnabled ? 400 : 403);
 
   await page.goto("/app/wallet");
   await expect(page.getByRole("heading", { name: "Your wallet" })).toBeVisible();

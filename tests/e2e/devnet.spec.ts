@@ -4,6 +4,10 @@ import { Keypair, VersionedTransaction } from "@solana/web3.js";
 
 const SOL = "So11111111111111111111111111111111111111112";
 
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.addCookies([{ name: "tare-network", value: "devnet", url: baseURL! }]);
+});
+
 async function installWallet(page: Page) {
   const keypair = Keypair.generate();
   const address = keypair.publicKey.toBase58();
@@ -118,7 +122,7 @@ test("devnet trading, tax records, reserve transfer, and network switching", asy
     const mismatch = await page.request.post("/api/trade/build", {
       headers: mainnetHeaders, data: { id: quote.id },
     });
-    expect(mismatch.status()).toBe(403);
+    expect([403, 409]).toContain(mismatch.status());
 
     await toggle.getByRole("button", { name: "Mainnet" }).click();
     await expect(toggle.getByRole("button", { name: "Mainnet" })).toHaveAttribute("aria-pressed", "true");

@@ -11,7 +11,7 @@ kill_timeout = "10s"
   HOSTNAME = "0.0.0.0"
   DATABASE_PATH = "/data/tare.sqlite"
   APP_URL = "https://tare-solana.fly.dev"
-  ENABLE_MAINNET_TRADING = "false"
+  ENABLE_MAINNET_TRADING = "true"
   FEE_WALLET = "B9StWa8bZiJURAiCpV4YF5SV3rKktVtu2Hwsph6WTstd"
   FEE_BPS = "50"
 

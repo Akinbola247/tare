@@ -5,6 +5,10 @@ import { Keypair, VersionedTransaction } from "@solana/web3.js";
 
 const SOL = "So11111111111111111111111111111111111111112";
 
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.addCookies([{ name: "tare-network", value: "devnet", url: baseURL! }]);
+});
+
 async function installWallet(page: Page) {
   const keypair = Keypair.generate();
   const address = keypair.publicKey.toBase58();
