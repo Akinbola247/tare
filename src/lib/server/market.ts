@@ -28,14 +28,24 @@ function jupiterRate() {
   return Number.isFinite(rate) && rate > 0 ? rate : 1;
 }
 
-export function jupiter<T>(path: string, init: RequestInit = {}): Promise<T> {
+const JUPITER = "https://api.jup.ag", JUPITER_LITE = "https://lite-api.jup.ag";
+
+export async function jupiter<T>(path: string, init: RequestInit = {}): Promise<T> {
   const key = process.env.JUPITER_API_KEY;
-  const base = key ? "https://api.jup.ag" : "https://lite-api.jup.ag";
-  return queued("jupiter", key ? 1000 / jupiterRate() : 350, () =>
-    external<T>(base + path, {
-      ...init,
-      headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(key ? { "x-api-key": key } : {}) },
-    }, "Jupiter"));
+  const headers = { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(key ? { "x-api-key": key } : {}) };
+  const request = (base: string, interval: number) =>
+    queued("jupiter:" + base, interval, () => external<T>(base + path, { ...init, headers }, "Jupiter"));
+  if (key) return request(JUPITER, 1000 / jupiterRate());
+
+  // Without a key, keep quotes apart from market data so that browsing doesn't use up the quote limit.
+  const hosts: [string, number][] = [[JUPITER, 2000], [JUPITER_LITE, 350]];
+  if (!path.startsWith("/swap/")) hosts.reverse();
+  try {
+    return await request(...hosts[0]);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 429) throw error;
+    return request(...hosts[1]);
+  }
 }
 
 const num = (v: unknown): number | null => {
