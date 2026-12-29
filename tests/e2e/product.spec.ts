@@ -62,6 +62,13 @@ test("landing page calculates a sale using a live quote", async ({ page }) => {
   await page.getByLabel("Original cost ($)").fill("20");
   await page.getByLabel("Tax rate (%)", { exact: true }).fill("20");
   await page.getByRole("button", { name: "Calculate with live quote" }).click();
+  for (const label of ["SOL to sell", "Original cost ($)", "Tax rate (%)"]) {
+    expect(await page.getByLabel(label, { exact: true }).evaluate(input => {
+      const { color, backgroundColor } = getComputedStyle(input);
+      const [text, background] = [color, backgroundColor].map(c => c.match(/\d+/g)!.slice(0, 3).reduce((sum, v) => sum + Number(v), 0));
+      return Math.abs(text - background);
+    }), `${label} must be readable`).toBeGreaterThan(300);
+  }
   await expect(page.getByTestId("landing-net")).toHaveText(/^\$[\d,]+\.\d{2}$/);
   await expect(page.getByText("Left after setting aside tax")).toBeVisible();
   await page.getByRole("tab", { name: "Tokenized stocks" }).click();
