@@ -22,10 +22,16 @@ export function queued<T>(name: string, interval: number, fn: () => Promise<T>):
   return next;
 }
 
+/** Requests per second allowed by the Jupiter plan. The free plan allows one. */
+function jupiterRate() {
+  const rate = Number(process.env.JUPITER_RPS);
+  return Number.isFinite(rate) && rate > 0 ? rate : 1;
+}
+
 export function jupiter<T>(path: string, init: RequestInit = {}): Promise<T> {
   const key = process.env.JUPITER_API_KEY;
   const base = key ? "https://api.jup.ag" : "https://lite-api.jup.ag";
-  return queued("jupiter", key ? 150 : 350, () =>
+  return queued("jupiter", key ? 1000 / jupiterRate() : 350, () =>
     external<T>(base + path, {
       ...init,
       headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(key ? { "x-api-key": key } : {}) },

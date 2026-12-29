@@ -5,7 +5,7 @@ import { db, getEvents, saveEvent, transaction } from "./db";
 import { getTokens, historicalSol, historicalValue, queued } from "./market";
 import { historicalToken, prefetchHistorical, type PriceRequest } from "./history";
 import { fromRaw } from "../format";
-import { SOL, STABLES, TOKEN_2022, TOKEN_PROGRAM, type ChainEvent, type Holding } from "../types";
+import { USDC, SOL, STABLES, TOKEN_2022, TOKEN_PROGRAM, type ChainEvent, type Holding } from "../types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Raw = Record<string, any>;
@@ -167,7 +167,11 @@ export function parseTransaction(tx: Raw, wallet: string): Omit<ChainEvent, "fee
   const keys: { pubkey: string; signer?: boolean }[] = tx.transaction.message.accountKeys.map((k: any) =>
     typeof k === "string" ? { pubkey: k } : k);
   const index = keys.findIndex(k => k.pubkey === wallet);
-  const feeSol = index === 0 ? Number(meta.fee || 0) / 1e9 : 0;
+  // The first trade to pay Tare's fee also opens the fee account. Record that cost as part of the network fee.
+  const feeRent = index !== 0 || meta.err || !process.env.FEE_WALLET || process.env.FEE_WALLET === wallet ? 0 : (meta.postTokenBalances ?? [])
+    .filter((b: Raw) => b.owner === process.env.FEE_WALLET && b.mint === USDC && Number(meta.preBalances[b.accountIndex]) === 0)
+    .reduce((sum: number, b: Raw) => sum + Number(meta.postBalances[b.accountIndex]), 0);
+  const feeSol = index === 0 ? (Number(meta.fee || 0) + feeRent) / 1e9 : 0;
   const base = {
     signature: String(tx.transaction.signatures[0]),
     slot: Number(tx.slot),
@@ -188,7 +192,7 @@ export function parseTransaction(tx: Raw, wallet: string): Omit<ChainEvent, "fee
   }
 
   if (index >= 0) {
-    let lamports = Number(meta.postBalances[index]) - Number(meta.preBalances[index]) + (index === 0 ? Number(meta.fee || 0) : 0);
+    let lamports = Number(meta.postBalances[index]) - Number(meta.preBalances[index]) + (index === 0 ? Number(meta.fee || 0) + feeRent : 0);
     // Remove rent deposits and refunds for the wallet's token accounts.
     for (const i of tokenAccounts) {
       const pre = Number(meta.preBalances[i] ?? 0), post = Number(meta.postBalances[i] ?? 0);

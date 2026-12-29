@@ -21,7 +21,7 @@ export const cardsSandbox = () => Boolean(process.env.VIBED_API_KEY?.startsWith(
 function checkCardsEnabled() {
   if (!process.env.VIBED_API_KEY) throw new HttpError(503, "Virtual cards are not configured yet.");
   if (!cardsSandbox() && process.env.ENABLE_MAINNET_TRADING !== "true") {
-    throw new HttpError(403, "Live virtual cards are disabled in this staging environment.");
+    throw new HttpError(403, "Live virtual cards are not enabled on this site.");
   }
 }
 

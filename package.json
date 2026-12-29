@@ -2,14 +2,18 @@
   "name": "tare",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/start.mjs",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/unit/*.test.ts",
+    "test": "tsx --conditions=react-server --test tests/unit/*.test.ts",
     "test:e2e": "playwright test",
+    "check:mainnet": "tsx scripts/check-mainnet.ts",
     "usage": "fly ssh console --app tare-solana -C 'node --no-warnings /app/scripts/usage.mjs'",
     "usage:staging": "fly ssh console --app tare-solana-staging -C 'node --no-warnings /app/scripts/usage.mjs'"
   },

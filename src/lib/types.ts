@@ -143,6 +143,10 @@ export interface Quote {
   outputUsd: number;
   priceImpact: number | null;
   networkFeeUsd: number | null;
+  tareFeeUsd?: number;
+  tareFeeBps?: number;
+  /** One-time cost, included in networkFeeUsd, when this trade opens Tare's fee account. */
+  accountSetupUsd?: number;
   route: string[];
   slippageBps: number;
   expiresAt: number;

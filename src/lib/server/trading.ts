@@ -5,8 +5,10 @@ import { z } from "zod";
 import { getToken, jupiter } from "./market";
 import { holdings, rpc, getChainTransaction, parseTransaction, valueEvent } from "./chain";
 import { db, saveEvent } from "./db";
+import { feeAccountOpen, tradingFee } from "./fees";
 import { HttpError, invalidate } from "./http";
 import { decode58, encode58, fromRaw, isAddress, toRaw } from "../format";
+import { assembleSwap, feeFor, MAX_TRANSACTION_BYTES, TOKEN_ACCOUNT_RENT_SOL, type JupiterBuild, type TareFee } from "../swap";
 import { SOL, USDC, type Quote } from "../types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -22,6 +24,9 @@ interface StoredQuote {
   quote: Quote;
   raw: any;
   request: z.infer<typeof quoteSchema>;
+  fee: { wallet: string; bps: number } | null;
+  feeAmount: bigint;
+  opensFeeAccount: boolean;
 }
 const quotes = new Map<string, StoredQuote>();
 
@@ -42,6 +47,49 @@ export async function vibed<T>(path: string, options: { method?: string; body?: 
   }, "Vibed");
 }
 
+const QUOTE_ONLY_WALLET = "11111111111111111111111111111112";
+
+async function jupiterBuild(inputMint: string, outputMint: string, amount: bigint, slippageBps: number, taker: string) {
+  const params = new URLSearchParams({
+    inputMint, outputMint, amount: String(amount), slippageBps: String(slippageBps), taker,
+    transactionVersion: "0",
+    // Fixed routes use the same compute as the simulation, so the network fee stays predictable.
+    dynamicSwap: "false",
+    // Leave room for Tare's fee instructions.
+    maxBytes: "1040",
+  });
+  const build = await jupiter<JupiterBuild>("/swap/v2/build?" + params);
+  if (!build?.outAmount || !build.otherAmountThreshold || !build.swapInstruction) {
+    throw new HttpError(502, "No swap route is available for this amount.");
+  }
+  return build;
+}
+
+/** Simulates the swap before the user signs, both to catch failures and to set an accurate compute limit. */
+async function prepareSwap(input: { build: JupiterBuild; wallet: string; side: "buy" | "sell"; fee: TareFee | null }) {
+  const latest = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>("getLatestBlockhash", [{ commitment: "confirmed" }]);
+  const { blockhash, lastValidBlockHeight } = latest.value;
+  const encode = (tx: VersionedTransaction) => {
+    let bytes: Uint8Array;
+    try { bytes = tx.serialize(); } catch { throw new HttpError(422, "This route is too large for one transaction. Try a different amount."); }
+    if (bytes.length > MAX_TRANSACTION_BYTES) throw new HttpError(422, "This route is too large for one transaction. Try a different amount.");
+    return Buffer.from(bytes).toString("base64");
+  };
+  const draft = encode(assembleSwap({ ...input, blockhash }));
+  const { value } = await rpc<{ value: { err: unknown; logs: string[] | null; unitsConsumed?: number } }>("simulateTransaction", [draft, {
+    encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed",
+  }]);
+  if (value.err) {
+    const detail = JSON.stringify(value.err) + (value.logs ?? []).join(" ");
+    if (/insufficient lamports|InsufficientFundsForRent|InsufficientFundsForFee|AccountNotFound/.test(detail)) {
+      throw new HttpError(400, "Your wallet needs a little more SOL to cover network fees and token accounts.");
+    }
+    if (/0x1771|"Custom":6001/.test(detail)) throw new HttpError(409, "The price changed. Get a new quote before signing.");
+    throw new HttpError(409, "This trade would fail on Solana right now. Get a new quote and try again.");
+  }
+  return { transaction: encode(assembleSwap({ ...input, blockhash, unitsConsumed: value.unitsConsumed })), lastValidBlockHeight };
+}
+
 export async function createQuote(request: z.infer<typeof quoteSchema>, wallet: string | null): Promise<Quote> {
   if (request.mint === USDC) throw new HttpError(400, "Choose an asset other than USDC.");
   const token = await getToken(request.mint);
@@ -54,6 +102,9 @@ export async function createQuote(request: z.infer<typeof quoteSchema>, wallet: 
   let raw: any;
   let outAmount: string, minAmountOut: string, route: string[];
   let priceImpact: number | null = null;
+  let fee: ReturnType<typeof tradingFee> = null;
+  let feeAmount = 0n;
+  let opensFeeAccount = false;
   const slippageBps = request.provider === "vibed" ? 0 : request.slippageBps;
 
   if (request.provider === "vibed") {
@@ -70,16 +121,20 @@ export async function createQuote(request: z.infer<typeof quoteSchema>, wallet: 
     minAmountOut = String(raw.minAmountOut);
     route = Array.isArray(raw.route) ? raw.route.map(String) : [];
   } else {
-    const params = new URLSearchParams({
-      inputMint, outputMint, amount: rawAmount, slippageBps: String(request.slippageBps),
-      restrictIntermediateTokens: "true",
-    });
-    raw = await jupiter<any>("/swap/v1/quote?" + params);
-    if (!raw?.outAmount || !raw?.otherAmountThreshold) throw new HttpError(502, "No swap route is available for this amount.");
-    outAmount = String(raw.outAmount);
-    minAmountOut = String(raw.otherAmountThreshold);
+    fee = tradingFee();
+    if (fee && fee.wallet === wallet) fee = null;
+    const gross = BigInt(rawAmount);
+    if (fee && request.side === "buy") feeAmount = feeFor(gross, fee.bps);
+    // Routes don't depend on the wallet, so anyone can get a quote before connecting one.
+    raw = await jupiterBuild(inputMint, outputMint, gross - feeAmount, request.slippageBps, wallet ?? QUOTE_ONLY_WALLET);
+    if (fee && request.side === "sell") feeAmount = feeFor(BigInt(raw.outAmount), fee.bps);
+    const saleFee = request.side === "sell" ? feeAmount : 0n;
+    if (BigInt(raw.otherAmountThreshold) <= saleFee) throw new HttpError(400, "This amount is too small to trade.");
+    outAmount = String(BigInt(raw.outAmount) - saleFee);
+    minAmountOut = String(BigInt(raw.otherAmountThreshold) - saleFee);
     route = [...new Set<string>((raw.routePlan ?? []).map((r: any) => String(r.swapInfo?.label || "Unknown")))];
     priceImpact = raw.priceImpactPct != null && Number.isFinite(Number(raw.priceImpactPct)) ? Number(raw.priceImpactPct) * 100 : null;
+    if (feeAmount > 0n) opensFeeAccount = !await feeAccountOpen(fee!.wallet);
   }
 
   const input = fromRaw(rawAmount, request.side === "buy" ? 6 : token.decimals);
@@ -98,14 +153,17 @@ export async function createQuote(request: z.infer<typeof quoteSchema>, wallet: 
     inputUsd: request.side === "buy" ? input : input * token.price,
     outputUsd: request.side === "sell" ? output : output * token.price,
     priceImpact,
-    networkFeeUsd: sol.price == null ? null : sol.price * (request.provider === "jupiter" ? 0.000105 : 0.000005),
+    networkFeeUsd: sol.price == null ? null : sol.price * ((request.provider === "jupiter" ? 0.000105 : 0.000005) +
+      (opensFeeAccount ? TOKEN_ACCOUNT_RENT_SOL : 0)),
+    ...(fee && feeAmount > 0n ? { tareFeeUsd: fromRaw(String(feeAmount), 6), tareFeeBps: fee.bps } : {}),
+    ...(opensFeeAccount && sol.price != null ? { accountSetupUsd: sol.price * TOKEN_ACCOUNT_RENT_SOL } : {}),
     route, slippageBps,
     expiresAt: Date.now() + 30000,
     wallet,
   };
   for (const [id, stored] of quotes) if (stored.quote.expiresAt < Date.now()) quotes.delete(id);
   if (quotes.size > 5000) quotes.delete(quotes.keys().next().value!);
-  quotes.set(quote.id, { quote, raw, request });
+  quotes.set(quote.id, { quote, raw, request, fee, feeAmount, opensFeeAccount });
   return quote;
 }
 
@@ -124,7 +182,7 @@ interface OrderData {
 }
 
 export async function buildTrade(id: string, wallet: string) {
-  if (!tradingEnabled()) throw new HttpError(403, "Mainnet trading is disabled in this staging environment.");
+  if (!tradingEnabled()) throw new HttpError(403, "Mainnet trading is not enabled on this site.");
   const stored = quotes.get(id);
   if (!stored || stored.quote.expiresAt < Date.now()) throw new HttpError(409, "This quote expired. Get a new quote.");
   const q = stored.quote;
@@ -145,19 +203,20 @@ export async function buildTrade(id: string, wallet: string) {
       throw new HttpError(409, "The price changed. Get a new quote before signing.");
     }
   } else {
-    const result = await jupiter<any>("/swap/v1/swap", {
-      method: "POST",
-      body: JSON.stringify({
-        quoteResponse: stored.raw,
-        userPublicKey: wallet,
-        dynamicComputeUnitLimit: true,
-        wrapAndUnwrapSol: true,
-        prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 100000, priorityLevel: "medium" } },
-      }),
-    });
-    tx = result.swapTransaction;
-    lastValidBlockHeight = result.lastValidBlockHeight;
-    if (!tx) throw new HttpError(502, "Jupiter could not build this transaction.");
+    let build: JupiterBuild = stored.raw;
+    if (q.wallet !== wallet) {
+      // The quote was made before a wallet was connected. Rebuild the same swap for this wallet.
+      const saleFee = q.side === "sell" ? stored.feeAmount : 0n;
+      build = await jupiterBuild(q.inputMint, q.outputMint, BigInt(build.inAmount), q.slippageBps, wallet);
+      if (BigInt(build.otherAmountThreshold) - saleFee < BigInt(q.minAmountOut)) {
+        throw new HttpError(409, "The price changed. Get a new quote before signing.");
+      }
+    }
+    const fee = stored.fee && stored.feeAmount > 0n && stored.fee.wallet !== wallet
+      ? { wallet: stored.fee.wallet, amount: stored.feeAmount, openAccount: stored.opensFeeAccount } : null;
+    const prepared = await prepareSwap({ build, wallet, side: q.side, fee });
+    tx = prepared.transaction;
+    lastValidBlockHeight = prepared.lastValidBlockHeight;
   }
   const decoded = VersionedTransaction.deserialize(Buffer.from(tx, "base64"));
   if (decoded.message.staticAccountKeys[0]?.toBase58() !== wallet) {
@@ -171,7 +230,7 @@ export async function buildTrade(id: string, wallet: string) {
 }
 
 export async function submitTrade(id: string, signed: string, wallet: string) {
-  if (!tradingEnabled()) throw new HttpError(403, "Mainnet trading is disabled in this staging environment.");
+  if (!tradingEnabled()) throw new HttpError(403, "Mainnet trading is not enabled on this site.");
   const row = db().prepare("SELECT * FROM orders WHERE id=? AND wallet=?").get(id, wallet) as
     { data: string; status: string; created: number; signature: string | null } | undefined;
   if (!row) throw new HttpError(404, "Trade not found.");
@@ -201,7 +260,7 @@ export async function submitTrade(id: string, signed: string, wallet: string) {
         body: { wallet, mint: order.quote.mint, signed_transaction: signed, fingerprint: order.fingerprint },
       });
     } else {
-      await rpc<string>("sendTransaction", [signed, { encoding: "base64", skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3 }]);
+      await rpc<string>("sendTransaction", [signed, { encoding: "base64", skipPreflight: false, preflightCommitment: "confirmed" }]);
     }
     db().prepare("UPDATE orders SET status='submitted' WHERE id=?").run(id);
   } catch (error) {
