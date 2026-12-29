@@ -32,19 +32,23 @@ const JUPITER = "https://api.jup.ag", JUPITER_LITE = "https://lite-api.jup.ag";
 
 export async function jupiter<T>(path: string, init: RequestInit = {}): Promise<T> {
   const key = process.env.JUPITER_API_KEY;
-  const headers = { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(key ? { "x-api-key": key } : {}) };
-  const request = (base: string, interval: number) =>
-    queued("jupiter:" + base, interval, () => external<T>(base + path, { ...init, headers }, "Jupiter"));
-  if (key) return request(JUPITER, 1000 / jupiterRate());
+  const request = (base: string) => {
+    const keyed = key && base === JUPITER;
+    const headers = { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(keyed ? { "x-api-key": key } : {}) };
+    const interval = base === JUPITER_LITE ? 350 : keyed ? 1000 / jupiterRate() : 2000;
+    return queued("jupiter:" + base, interval, () => external<T>(base + path, { ...init, headers }, "Jupiter"));
+  };
 
-  // Without a key, keep quotes apart from market data so that browsing doesn't use up the quote limit.
-  const hosts: [string, number][] = [[JUPITER, 2000], [JUPITER_LITE, 350]];
-  if (!path.startsWith("/swap/")) hosts.reverse();
+  // Keep quotes apart from market data so that browsing doesn't use up the quote limit.
+  // Plans that allow several requests per second can serve both.
+  const primary = path.startsWith("/swap/") || (key && jupiterRate() >= 5) ? JUPITER : JUPITER_LITE;
   try {
-    return await request(...hosts[0]);
+    return await request(primary);
   } catch (error) {
-    if (!(error instanceof HttpError) || error.status !== 429) throw error;
-    return request(...hosts[1]);
+    // Both addresses serve the same data. A rejected quote (400) would be rejected by either one.
+    const retry = primary === JUPITER_LITE || (error instanceof HttpError && error.status !== 400);
+    if (!retry) throw error;
+    return request(primary === JUPITER ? JUPITER_LITE : JUPITER);
   }
 }
 
@@ -84,18 +88,7 @@ const knownTokens = new Map<string, { token: Token; time: number }>();
 
 function jupList(path: string, ttl = 60000) {
   return cached("jup:" + path, ttl, async () => {
-    let data: Raw[];
-    try {
-      data = await jupiter<Raw[]>(path);
-    } catch (error) {
-      if (process.env.JUPITER_API_KEY) throw error;
-      // Both public Jupiter hosts serve the same token data.
-      try {
-        data = await external<Raw[]>("https://api.jup.ag" + path, {}, "Jupiter");
-      } catch {
-        throw error;
-      }
-    }
+    const data = await jupiter<Raw[]>(path);
     if (!Array.isArray(data)) throw new HttpError(502, "Jupiter returned an unexpected token list.");
     const tokens = data.filter(t => isAddress(t.id) && Number.isInteger(t.decimals)).map(normalize);
     const time = Date.now();

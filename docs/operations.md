@@ -27,7 +27,7 @@ Set secrets with `fly secrets set NAME=value --app <app>`. Other settings are in
 | `FEE_BPS` | | Swap fee in hundredths of a percent, from 0 to 100. Defaults to 50 (0.5%) |
 | `SOLANA_RPC_URL` | Yes | Dedicated mainnet connection |
 | `SOLANA_DEVNET_RPC_URL` | Yes | Dedicated devnet connection |
-| `JUPITER_API_KEY` | Yes | Raises Jupiter's request limit |
+| `JUPITER_API_KEY` | Yes | Used for quotes and trades. Market data also uses it when `JUPITER_RPS` is 5 or more |
 | `JUPITER_RPS` | | Requests per second your Jupiter plan allows. Defaults to 1 |
 | `VIBED_API_KEY` | Yes | `vbd_test_` for test cards or `vbd_live_` for real cards |
 | `VIBED_WEBHOOK_SECRET` | Yes | Verifies card updates sent to `/api/webhooks/vibed` |
