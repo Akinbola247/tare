@@ -166,12 +166,12 @@ export function ConnectPrompt({ title = "Connect your wallet", text = "Sign in w
 }
 
 export function WatchButton({ mint, symbol }: { mint: string; symbol: string }) {
-  const { watchlist, toggleWatch } = useSession();
+  const { session, watchlist, toggleWatch } = useSession();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saved = watchlist.data?.tokens.some(t => t.mint === mint) ?? false;
   return <span className="watch-wrap">
-    <button type="button" className={`icon-button star ${saved ? "saved" : ""}`} disabled={busy}
+    <button type="button" className={`icon-button star ${saved ? "saved" : ""}`} disabled={busy || !session || watchlist.loading}
       aria-label={`${saved ? "Remove" : "Add"} ${symbol} ${saved ? "from" : "to"} watchlist`} aria-pressed={saved}
       onClick={async () => {
         setBusy(true); setError(null);
