@@ -1,8 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { buildLedger } from "@/lib/accounting";
+import { EXAMPLE_RATES, exampleAnnotations, exampleBalance, exampleEvents } from "@/lib/example";
 import { amount, api, money, price } from "@/lib/format";
+import { safeToSpend } from "@/lib/spend";
+import { annualTaxes } from "@/lib/tax";
 import { SOL, type Quote, type Token } from "@/lib/types";
 import { errorMessage } from "@/lib/wallets";
 import { ScanForm } from "./wallet";
@@ -79,38 +83,62 @@ function LiveMarkets() {
   </div>;
 }
 
+const exampleTax = annualTaxes(buildLedger(exampleEvents, exampleAnnotations, EXAMPLE_RATES).years, EXAMPLE_RATES)!["2026"].tax;
+
+function SpendScale({ tryExample }: { tryExample: () => void }) {
+  return <div className="scale" aria-label="Example of money that is safe to spend">
+    <div className="platform" /><div className="scale-neck" />
+    <div className="scale-body">
+      <div className="scale-top"><strong>tare</strong><span>Example</span></div>
+      <div className="display">
+        <div className="display-label">Safe to spend</div>
+        <div className="scale-net">{money(safeToSpend(exampleBalance, exampleTax))}</div>
+        <div className="display-note">Load any of it on your virtual card. The rest covers your tax.</div>
+      </div>
+    </div>
+    <div className="receipt"><dl className="rows">
+      <Row label="USDC in your wallet">{money(exampleBalance)}</Row>
+      <Row label="Estimated tax on your trades">−{money(exampleTax)}</Row>
+      <Row label="Yours to spend" total>{money(safeToSpend(exampleBalance, exampleTax))}</Row>
+    </dl><button type="button" className="text-button" onClick={tryExample}>See how this was worked out</button></div>
+  </div>;
+}
+
 export function Landing() {
+  const [example, setExample] = useState(0);
+  const tryExample = () => setExample(n => n + 1);
+  // Links such as /?example open the finished example review.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("example")) return;
+    const timer = setTimeout(() => setExample(1), 0);
+    return () => clearTimeout(timer);
+  }, []);
   const pricing = useResource<{ card_issue_usd: number; online_card: { card_issue_usd: number } }>("cards/pricing");
   return <div className="landing">
     <a className="skip" href="#main">Skip to content</a>
     <div className="hero">
       <header className="wrap landing-header"><Logo dark />
-        <nav aria-label="Main navigation"><a href="#product">Product</a><a href="#tax-review">Free tax review</a><a href="#how-it-works">How it works</a><a href="#faq">Questions</a></nav>
-        <Link className="btn" href="/app/markets">Open Tare</Link>
+        <nav aria-label="Main navigation"><a href="#card">Card</a><a href="#tax-review">Tax review</a><a href="#how-it-works">How it works</a><a href="#faq">Questions</a></nav>
+        <Link className="btn" href="/app/cards">Open Tare</Link>
       </header>
       <div className="wrap hero-grid">
-        <div className="hero-copy"><h1>Know what<br />stays yours.</h1>
-          <p>Trade on Solana with a clear view of your fees, estimated taxes, and remaining profit. Tare works it all out before you sell.</p>
-          <div className="actions"><Link className="btn" href="/app/markets">Explore markets</Link><a className="btn outline" href="#scan">Scan a wallet</a></div>
-          <small>Browse live markets without connecting a wallet. <a className="text-link" href="#tax-review">Get a free 2026 tax review</a></small>
+        <div className="hero-copy"><h1>Know what&apos;s yours to spend.</h1>
+          <p>Tare works out the tax you owe on your Solana trades, then lets you spend what&apos;s left with a virtual card.</p>
+          <div className="actions"><Link className="btn" href="/app/cards">Get a virtual card</Link><button type="button" className="btn outline" onClick={tryExample}>Try an example</button></div>
+          <small>Traded this year? <a className="text-link" href="#tax-review">Check your own wallet for free</a>. No connection needed.</small>
         </div>
-        <Calculator />
+        <SpendScale tryExample={tryExample} />
       </div>
     </div>
     <main id="main">
       <section className="definition"><div className="wrap"><dl><dt>tare <span>noun</span></dt>
-        <dd>The weight of a container, subtracted to find the net weight of its contents. Tare applies the same idea to trading: account for fees and estimated taxes to see what&apos;s left.</dd></dl></div></section>
-      <TaxReview />
+        <dd>The weight of a container, subtracted to find the net weight of its contents. Tare applies the same idea to trading: take away fees and estimated tax to see what&apos;s really yours.</dd></dl></div></section>
+      <TaxReview key={example} startWithExample={example > 0} />
 
-      <section className="landing-section" id="product"><div className="wrap">
-        <div className="intro"><h2>Every trade,<br />with the full picture.</h2><p>Explore cryptocurrencies, stablecoins, liquid staking tokens, tokenized stocks, and real-world assets on Solana.</p></div>
-        <LiveMarkets />
-        <div className="landing-more"><Link className="text-link" href="/app/markets">See all markets</Link></div>
-      </div></section>
       <section className="landing-section landing-dark" id="card"><div className="wrap card-section">
-        <div><h2>Spend some.<br />Save room for tax.</h2>
-          <p>Fund a prepaid virtual card with USDC from your Solana wallet. Tare shows your suggested tax reserve and warns you when a top-up would use that money.</p>
-          <Link className="btn light" href="/app/cards">Explore virtual cards</Link></div>
+        <div><h2>A virtual card that<br />leaves your tax alone.</h2>
+          <p>Load it with USDC from your Solana wallet. Tare suggests the most you can load, including fees, and warns you before you spend money you need for tax.</p>
+          <Link className="btn light" href="/app/cards">Get a virtual card</Link></div>
         <div className="landing-card">
           <div className="bankcard"><div className="between"><strong className="wordmark">tare</strong><span>Virtual card</span></div>
             <div className="card-balance">Ready for<br />everyday spending.</div>
@@ -119,12 +147,21 @@ export function Landing() {
             <Row label="Standard virtual card">{money(pricing.data.card_issue_usd)}</Row></dl>}
         </div>
       </div></section>
-      <section className="landing-section" id="how-it-works"><div className="wrap">
-        <h2>From your wallet to your next trade.</h2>
+      <section className="landing-section" id="product"><div className="wrap">
+        <div className="intro"><h2>Every trade,<br />with the full picture.</h2><p>Explore cryptocurrencies, stablecoins, liquid staking tokens, tokenized stocks, and real-world assets on Solana.</p></div>
+        <LiveMarkets />
+        <div className="landing-more"><Link className="text-link" href="/app/markets">See all markets</Link></div>
+      </div></section>
+      <section className="landing-section"><div className="wrap card-section">
+        <div><h2>Check before<br />you sell.</h2><p className="lead">Enter how much SOL you&apos;d sell, what it cost you, and your tax rate. Tare gets a live quote and shows what you&apos;d keep.</p></div>
+        <Calculator />
+      </div></section>
+      <section className="landing-section landing-steps" id="how-it-works"><div className="wrap">
+        <h2>From your trades to your card.</h2>
         <ol className="steps">
           <li><h3>Connect your wallet</h3><p>Import your transaction history with a signature that proves you own the wallet.</p></li>
-          <li><h3>Set your tax estimate</h3><p>Choose your tax rate and cost basis method. Review transfers and export your records whenever you need them.</p></li>
-          <li><h3>Review and trade</h3><p>Get a live quote, check the costs, and approve each transaction in your own wallet.</p></li>
+          <li><h3>See what&apos;s safe to spend</h3><p>Choose your tax rates. Tare subtracts the tax you owe from the USDC and USDT you hold.</p></li>
+          <li><h3>Load your virtual card</h3><p>Pay with USDC from your own wallet, then spend online or with Apple Pay and Google Pay, depending on the card.</p></li>
         </ol>
       </div></section>
       <section className="landing-section landing-faq" id="faq"><div className="wrap faq-grid">
@@ -143,7 +180,7 @@ export function Landing() {
         <ScanForm />
       </div></section>
     </main>
-    <footer className="landing-footer"><div className="wrap"><Logo /><span>Know what stays yours.</span>
+    <footer className="landing-footer"><div className="wrap"><Logo /><span>Know what&apos;s yours to spend.</span>
       <div className="actions"><Link href="/app/markets">Markets</Link><Link href="/app/records">Tax records</Link><Link href="/app/cards">Virtual card</Link><Link href="/privacy">Privacy</Link></div>
     </div></footer>
   </div>;

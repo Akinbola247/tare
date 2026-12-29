@@ -59,6 +59,7 @@ test("test virtual card issuance, top-up, freezing, and unfreezing", async ({ pa
     await connect(page);
     await expect(page.getByText("These are test cards with test funds.")).toBeVisible();
 
+    await expect(page.getByRole("region", { name: "Safe to spend" })).toContainText("Set your tax rate");
     await page.getByLabel("Amount to load (USD)").fill("10");
     await page.getByRole("button", { name: "Review payment" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Create payment" }).click();

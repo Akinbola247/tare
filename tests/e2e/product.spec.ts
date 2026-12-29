@@ -79,6 +79,35 @@ test("landing page calculates a sale using a live quote", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("the example shows a finished review and a picture to share", async ({ page }) => {
+  const usage: string[] = [];
+  page.on("request", r => { if (r.url().endsWith("/api/usage")) usage.push(r.url()); });
+  await page.goto("/");
+  await page.locator(".hero").getByRole("button", { name: "Try an example" }).click();
+  const results = page.getByTestId("tax-review-results");
+  await expect(results).toContainText("Made-up trades");
+  await expect(page.getByTestId("review-safe")).toHaveText("$7,188.75");
+  await expect(page.getByTestId("review-safe")).toBeInViewport();
+  await expect(results.locator('a[href*="explorer"]')).toHaveCount(0);
+
+  await results.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByLabel("Transfer classification").selectOption("airdrop");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByTestId("review-safe")).toHaveText("$7,148.43");
+
+  await results.getByRole("button", { name: "Share picture" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download picture" }).click();
+  expect((await download).suggestedFilename()).toBe("tare-2026-review.png");
+  await page.keyboard.press("Escape");
+  await results.getByRole("button", { name: "Clear review" }).click();
+  await expect(page.getByLabel("Short-term and income tax rate (%)")).toHaveValue("");
+  expect(usage).toEqual([]);
+
+  await page.goto("/?example");
+  await expect(page.getByTestId("review-safe")).toBeInViewport();
+});
+
 test("markets, search, charts, and live trading quotes", async ({ page }) => {
   await page.goto("/app/markets");
   await expect(page.locator(".market-table tbody tr").first()).toBeVisible();
@@ -139,6 +168,7 @@ test("wallet sign-in persists settings and watchlist and signs out", async ({ pa
   await page.getByRole("link", { name: "Export CSV" }).click();
   expect((await download).suggestedFilename()).toBe("tare-mainnet-records.csv");
 
+  await page.goto("/app/cards");
   await page.goto("/app/cards");
   await expect(page.getByRole("heading", { name: "Get a virtual card" })).toBeVisible();
   await expect(page.getByText("One-time issuance fee")).toBeVisible();

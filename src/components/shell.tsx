@@ -14,13 +14,13 @@ import { errorMessage } from "@/lib/wallets";
 import type { Network } from "@/lib/network";
 
 const nav = [
+  { href: "/app/cards", label: "Virtual card", icon: CreditCard },
   { href: "/app/markets", label: "Markets", icon: ChartNoAxesCombined },
   { href: "/app/trade", label: "Trade", icon: ArrowLeftRight },
   { href: "/app/wallet", label: "Wallet", icon: ScanLine },
   { href: "/app/records", label: "Tax records", icon: FileText },
   { href: "/app/watchlist", label: "Watchlist", icon: Star },
   { href: "/app/reserves", label: "Tax reserve", icon: PiggyBank },
-  { href: "/app/cards", label: "Virtual card", icon: CreditCard },
 ];
 
 function SettingsDialog({ close }: { close: () => void }) {
@@ -63,7 +63,7 @@ function Shell({ children }: { children: ReactNode }) {
   return <div className="app-shell">
     <a href="#main" className="skip">Skip to content</a>
     <aside className="sidebar">
-      <div><Logo /><p className="tagline">Know what stays yours.</p></div>
+      <div><Logo /><p className="tagline">Know what&apos;s yours to spend.</p></div>
       <nav aria-label="Application navigation">
         {nav.map(({ href, label, icon: Icon }) => <Link key={href} href={href}
           aria-current={path === href || path.startsWith(href + "/") ? "page" : undefined}>

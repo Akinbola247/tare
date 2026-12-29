@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 const subscribeLocation = () => () => {};
 import { reservePlan, type ReserveData } from "@/lib/reserve-plan";
 import { api, money } from "@/lib/format";
+import { cardTotal, largestLoad, safeToSpend } from "@/lib/spend";
 import { STABLES, USDC } from "@/lib/types";
 import { errorMessage } from "@/lib/wallets";
 import { useSession } from "./session";
@@ -45,7 +46,7 @@ export function Cards() {
     wallet && session?.cards[network] ? `cards?wallet=${wallet}&network=${network}` : null, 15000);
   const [type, setType] = useState<"online" | "standard">("online");
   const [target, setTarget] = useState("");
-  const [value, setValue] = useState("10");
+  const [typed, setValue] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +55,9 @@ export function Cards() {
   const [requestId, setRequestId] = useState("");
   const [detail, setDetail] = useState<{ title: string; data: Any; qr?: string } | null>(null);
 
-  const fromSale = useSyncExternalStore(subscribeLocation, () => new URLSearchParams(window.location.search).has("amount"), () => false);
+  // Other pages link here with the amount that is safe to spend.
+  const linked = useSyncExternalStore(subscribeLocation, () => new URLSearchParams(window.location.search).get("amount"), () => null);
+  const fromSale = linked != null;
   const [targetTouched, setTargetTouched] = useState(false);
   const existingCard = fromSale && !targetTouched ? cards.data?.cards.find(c => !c.frozen) : undefined;
   const selected = existingCard ?? cards.data?.cards.find(c => c.id === target);
@@ -62,14 +65,19 @@ export function Cards() {
   const p = prices.data;
   const fee = p ? (effectiveType === "online" ? p.online_card : p) : null;
   const issue = p && !selected ? (effectiveType === "online" ? p.online_card.card_issue_usd : p.card_issue_usd) : 0;
-  const n = Number(value);
   const minimum = fee ? (!selected && effectiveType === "standard" ? 10 : fee.topup_min_usd) : 0;
-  const total = fee && Number.isFinite(n) ? n + issue + n * fee.topup_fee_percent / 100 + fee.topup_fixed_fee_usd : null;
+  const linkedLoad = fee && Number(linked) > 0 ? largestLoad(Number(linked), fee, issue) : 0;
+  const value = typed ?? (linkedLoad >= minimum && linkedLoad > 0 ? linkedLoad.toFixed(2) : "10");
+  const n = Number(value);
+  const total = fee && Number.isFinite(n) ? cardTotal(n, fee, issue) : null;
   const stable = portfolio.data?.holdings.filter(h => network === "devnet" ? h.token?.referenceMint === USDC : STABLES.has(h.mint)).reduce((s, h) => s + (h.value ?? 0), 0) ?? 0;
   const reserves = useResource<ReserveData>(wallet ? `reserves?cluster=${network}&wallet=${wallet}` : null);
   const plan = reservePlan(ledger.data, reserves.data);
   const reserve = plan?.remaining ?? null;
-  const spendable = reserve != null && portfolio.data ? Math.max(0, stable - reserve) : null;
+  // On mainnet, missing history would hide tax that is owed.
+  const historyComplete = network === "devnet" || Boolean(ledger.data?.sync.complete);
+  const spendable = reserve != null && portfolio.data && historyComplete ? safeToSpend(stable, reserve) : null;
+  const loadable = fee && spendable != null ? largestLoad(spendable, fee, issue) : 0;
   const sandbox = network === "devnet", other = sandbox ? "mainnet" : "devnet";
   const available = Boolean(session?.cards[network]);
   const enabled = available && Boolean(sandbox || session?.tradingEnabled);
@@ -113,7 +121,7 @@ export function Cards() {
   }
 
   return <>
-    <PageHead title="Virtual card" description="Fund a prepaid virtual card with USDC while keeping track of your tax reserve.">
+    <PageHead title="Virtual card" description="Spend what's yours, and leave the money you need for tax.">
       {cards.data && <button className="btn secondary" onClick={cards.reload}><RefreshCw size={16} />Refresh</button>}
     </PageHead>
     {session && !available && <div className="notice"><div>{sandbox ? "Test virtual cards" : "Real virtual cards"} are not available yet. Current pricing is shown below.
@@ -124,6 +132,25 @@ export function Cards() {
     {refund && <div className="notice"><div>{refund.status === "failed" ? "A card payment arrived, but the card could not be loaded." : "A card payment was less than the amount due, so the card was not loaded."} Your
       USDC is in Tare&apos;s account with Vibed. If it hasn&apos;t been returned to you yet, {session?.supportEmail
         ? <>email <a className="text-link" href={`mailto:${session.supportEmail}`}>{session.supportEmail}</a> with payment ID {refund.id}.</> : <>keep payment ID {refund.id} for your refund request.</>}</div></div>}
+    <section className="spend-hero" aria-label="Safe to spend">
+      <div><span>Safe to spend</span><strong data-testid="safe-to-spend">{money(spendable)}</strong>
+        <small>{!wallet ? "Connect your wallet to see how much is yours after tax." :
+          portfolio.error || ledger.error || reserves.error ? "Some of your data could not be loaded. Refresh the page to try again." :
+          !ledger.data || !portfolio.data || !reserves.data ? "Working it out…" :
+          !plan ? "Set your tax rate at the top of the page to see this." :
+          !historyComplete ? <><Link className="text-link" href="/app/records">Import your full wallet history</Link> so no tax is missed.</> :
+          "This is an estimate based on your tax records."}</small></div>
+      <dl className="rows">
+        <Row label={network === "devnet" ? "Test dollars (tUSD) in your wallet" : "USDC and USDT in your wallet"}>{wallet && portfolio.data ? money(stable) : "—"}</Row>
+        <Row label="Estimated tax still to set aside">{reserve == null ? "—" : `−${money(reserve)}`}</Row>
+        <Row label="Yours to spend" total>{money(spendable)}</Row>
+      </dl>
+      {!wallet ? <div className="actions"><button className="btn light" onClick={openConnect}>Connect your wallet</button><Link className="btn dark-outline" href="/?example">Try an example</Link></div> :
+        enabled && loadable >= minimum && loadable > 0 ? <button className="btn light" onClick={() => {
+          setValue(loadable.toFixed(2)); document.getElementById("card-funding")?.scrollIntoView({ behavior: "smooth" });
+        }}>Load up to {money(loadable)}</button> :
+        spendable != null && fee ? <small>{`The smallest ${selected ? "top-up" : "new card"} costs ${money(cardTotal(minimum, fee, issue))} including fees.`}</small> : null}
+    </section>
     <ErrorBox error={error || cards.error} />
     {cards.loading && <Loading text="Loading your virtual cards…" />}
     {Boolean(cards.data?.cards.length) && <div className="cards-grid">{cards.data!.cards.map(c => <section className="panel" key={c.id}>
@@ -183,13 +210,10 @@ export function Cards() {
       <section className="panel">
         <h2>Keep your tax reserve separate</h2>
         <p className="muted">Tare estimates how much to set aside from your recorded gains. You decide how much to spend and how much to keep.</p>
-          {fromSale && <div className="notice">You can fund your virtual card with the proceeds remaining after setting aside taxes.</div>}
           <dl className="rows">
-            <Row label={network === "devnet" ? "Test dollars (tUSD) in your wallet" : "USDC and USDT in your wallet"}>{wallet && portfolio.data ? money(stable) : "—"}</Row>
             <Row label="Unpaid estimated taxes">{money(plan?.unpaid)}</Row>
             <Row label="Already in your tax reserve">{money(plan?.reserved)}</Row>
-            <Row label="Still to set aside">{money(reserve)}</Row>
-            <Row label="Available to spend" total>{money(spendable)}</Row>
+            <Row label="Still to set aside" total>{money(reserve)}</Row>
           </dl>
           {wallet && <Link className="text-link" href="/app/reserves">Manage tax reserve</Link>}
           <ErrorBox error={reserves.error} retry={reserves.reload} />

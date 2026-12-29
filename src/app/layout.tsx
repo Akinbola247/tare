@@ -2,8 +2,11 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Tare — Know what stays yours", template: "%s — Tare" },
-  description: "Trade on Solana and see what you'll keep after fees and estimated taxes before you sell.",
+  metadataBase: new URL(process.env.APP_URL || "https://tare-solana.fly.dev"),
+  title: { default: "Tare: know what's yours to spend", template: "%s | Tare" },
+  description: "Tare works out the tax you owe on your Solana trades, then lets you spend what's left with a virtual card.",
+  openGraph: { siteName: "Tare", type: "website" },
+  twitter: { card: "summary_large_image" },
   icons: { icon: "/brand/tare-mark-dark.svg" },
 };
 

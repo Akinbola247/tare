@@ -12,15 +12,15 @@ Tare puts the whole result in front of you when it matters: what the tokens cost
 
 ## What you can do
 
-**Review a wallet for free.** Paste any Solana address to see its realized gains, losses, and estimated taxes for 2026. Fix anything Tare couldn't identify, then download a CSV for your accountant. You don't need an account or a wallet connection.
+**Know what's yours to spend.** Tare subtracts the tax you still owe from your USDC and USDT, then suggests the most you can load onto a virtual card, including fees. Cards are issued by [Vibed](https://vibed.cards).
+
+**Review a wallet for free.** Paste any Solana address to see its realized gains, losses, and estimated taxes for 2026. Fix anything Tare couldn't identify, then download a CSV for your accountant. You don't need an account or a wallet connection. To see a finished review first, open the [example](https://tare-solana.fly.dev/?example).
 
 **See your real profit before you sell.** Every sale quote shows your proceeds, original cost, gain or loss, suggested tax reserve, and what you keep.
 
 **Trade across Solana.** Browse major assets, memecoins, stablecoins, DeFi, liquid staking, tokenized stocks, and real-world assets, with charts, recent trades, and liquidity.
 
 **Set tax money aside.** After a sale, Tare suggests how much to move to a separate wallet you control. It keeps track of what you've reserved and paid across tax years.
-
-**Spend what's left.** Optionally load a virtual card, issued by [Vibed](https://vibed.cards), and see whether the payment would use money you still need for taxes.
 
 **Practice first.** Switch to devnet for 1,000 test dollars and try the full flow. Tare pays the devnet fees.
 
