@@ -57,7 +57,11 @@ export async function rpc<T>(method: string, params: unknown[], cluster: Cluster
   if (cluster === "mainnet" && !["sendTransaction", "requestAirdrop"].includes(method)) {
     // PublicNode may not retain historical transactions.
     if (method === "getTransaction") urls.push(primary, primary);
-    else urls.push("https://solana-rpc.publicnode.com");
+    else {
+      if (process.env.SOLANA_RPC_URL) urls.push(primary);
+      // PublicNode blocks token account lookups.
+      urls.push(method === "getTokenAccountsByOwner" ? "https://api.mainnet-beta.solana.com" : "https://solana-rpc.publicnode.com");
+    }
   }
   if (cluster === "devnet" && !process.env.SOLANA_DEVNET_RPC_URL && !["sendTransaction", "requestAirdrop"].includes(method)) {
     urls.push("https://devnet.rpcpool.com", "https://solana-devnet.api.onfinality.io/public");

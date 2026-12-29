@@ -49,7 +49,7 @@ export async function vibed<T>(path: string, options: { method?: string; body?: 
 
 const QUOTE_ONLY_WALLET = "11111111111111111111111111111112";
 
-async function jupiterBuild(inputMint: string, outputMint: string, amount: bigint, slippageBps: number, taker: string) {
+async function jupiterBuild(inputMint: string, outputMint: string, amount: bigint, slippageBps: number, taker: string, exclude: string[] = []) {
   const params = new URLSearchParams({
     inputMint, outputMint, amount: String(amount), slippageBps: String(slippageBps), taker,
     transactionVersion: "0",
@@ -57,12 +57,50 @@ async function jupiterBuild(inputMint: string, outputMint: string, amount: bigin
     dynamicSwap: "false",
     // Leave room for Tare's fee instructions.
     maxBytes: "1040",
+    ...(exclude.length ? { excludeDexes: exclude.join(",") } : {}),
   });
   const build = await jupiter<JupiterBuild>("/swap/v2/build?" + params);
   if (!build?.outAmount || !build.otherAmountThreshold || !build.swapInstruction) {
     throw new HttpError(502, "No swap route is available for this amount.");
   }
   return build;
+}
+
+/** The route would fail or pay less than the minimum, but another one may work. */
+class RouteError extends HttpError {
+  constructor() { super(409, "The price changed. Get a new quote before signing."); }
+}
+
+const routeLabels = (build: JupiterBuild) => (build.routePlan ?? []).flatMap(r => r.swapInfo?.label ? [r.swapInfo.label] : []);
+
+/**
+ * Prepares the swap the user reviewed. If its route no longer works, tries others that still
+ * guarantee at least the minimum shown in the quote.
+ */
+async function prepareReviewedSwap({ quote: q, raw, feeAmount }: StoredQuote, wallet: string, fee: TareFee | null) {
+  const minimum = BigInt(q.minAmountOut) + (q.side === "sell" ? feeAmount : 0n);
+  const swapAmount = BigInt((raw as JupiterBuild).inAmount);
+  // A slightly tighter limit absorbs small price moves while keeping the minimum shown in the quote.
+  const slippage = q.slippageBps - Math.min(25, Math.ceil(q.slippageBps / 2));
+  const failed = new Set<string>();
+  // A quote made before connecting was built for a different wallet, so it can't be used directly.
+  let build: JupiterBuild | null = q.wallet === wallet ? raw : null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    build ??= await jupiterBuild(q.inputMint, q.outputMint, swapAmount, slippage, wallet, [...failed]).catch(error => {
+      // Excluding the failed exchanges can leave no route at all.
+      if (failed.size && error instanceof HttpError && error.status === 400) return null;
+      throw error;
+    });
+    if (!build || BigInt(build.otherAmountThreshold) < minimum) break;
+    try {
+      return await prepareSwap({ build, wallet, side: q.side, fee });
+    } catch (error) {
+      if (!(error instanceof RouteError)) throw error;
+      for (const label of routeLabels(build)) failed.add(label);
+      build = null;
+    }
+  }
+  throw new RouteError();
 }
 
 /** Simulates the swap before the user signs, both to catch failures and to set an accurate compute limit. */
@@ -84,8 +122,7 @@ async function prepareSwap(input: { build: JupiterBuild; wallet: string; side: "
     if (/insufficient lamports|InsufficientFundsForRent|InsufficientFundsForFee|AccountNotFound/.test(detail)) {
       throw new HttpError(400, "Your wallet needs a little more SOL to cover network fees and token accounts.");
     }
-    if (/0x1771|"Custom":6001/.test(detail)) throw new HttpError(409, "The price changed. Get a new quote before signing.");
-    throw new HttpError(409, "This trade would fail on Solana right now. Get a new quote and try again.");
+    throw new RouteError();
   }
   return { transaction: encode(assembleSwap({ ...input, blockhash, unitsConsumed: value.unitsConsumed })), lastValidBlockHeight };
 }
@@ -203,20 +240,9 @@ export async function buildTrade(id: string, wallet: string) {
       throw new HttpError(409, "The price changed. Get a new quote before signing.");
     }
   } else {
-    let build: JupiterBuild = stored.raw;
-    if (q.wallet !== wallet) {
-      // The quote was made before a wallet was connected. Rebuild the same swap for this wallet.
-      const saleFee = q.side === "sell" ? stored.feeAmount : 0n;
-      // A slightly tighter limit absorbs small price moves while keeping the minimum shown in the quote.
-      const slippage = q.slippageBps - Math.min(25, Math.ceil(q.slippageBps / 2));
-      build = await jupiterBuild(q.inputMint, q.outputMint, BigInt(build.inAmount), slippage, wallet);
-      if (BigInt(build.otherAmountThreshold) - saleFee < BigInt(q.minAmountOut)) {
-        throw new HttpError(409, "The price changed. Get a new quote before signing.");
-      }
-    }
     const fee = stored.fee && stored.feeAmount > 0n && stored.fee.wallet !== wallet
       ? { wallet: stored.fee.wallet, amount: stored.feeAmount, openAccount: stored.opensFeeAccount } : null;
-    const prepared = await prepareSwap({ build, wallet, side: q.side, fee });
+    const prepared = await prepareReviewedSwap(stored, wallet, fee);
     tx = prepared.transaction;
     lastValidBlockHeight = prepared.lastValidBlockHeight;
   }
