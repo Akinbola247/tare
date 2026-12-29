@@ -23,9 +23,9 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
   return Response.json(body);
 }) as typeof fetch;
 
-const pay = (net: Network) => {
+const pay = (net: Network, owner = wallet) => {
   const requestId = randomUUID();
-  return withNetwork(net, () => createCardPayment(wallet, { type: "card", cardType: "online", amount: 10, requestId })).then(() => requestId);
+  return withNetwork(net, () => createCardPayment(owner, { type: "card", cardType: "online", amount: 10, requestId })).then(() => requestId);
 };
 
 beforeEach(() => {
@@ -65,4 +65,17 @@ test("card updates appear only on the network they belong to", () => {
   processWebhook({ id: "1", type: "payment.failed", data: { payment: { id: "live-payment", client_ref: wallet } } });
   assert.equal(withNetwork("mainnet", () => cardNotifications(wallet, false)).length, 1);
   assert.equal(cardNotifications(wallet, true).length, 0);
+});
+
+test("a card update that arrives before its card ID is saved stays on its own network", async () => {
+  const other = "7cHw4M3wpprW2SMfe5AiJ9fFQWME4CYgbodMsMzLqxJz";
+  const update = (id: string) => processWebhook({ id, type: "card.transaction", data: { client_ref: other, card_id: "not-saved-yet" } });
+  const counts = () => [cardNotifications(other, true).length, cardNotifications(other, false).length];
+  await pay("devnet", other);
+  update("2");
+  assert.deepEqual(counts(), [1, 0]);
+  // With an open payment on each network the card could be either, so the update shows on both.
+  await pay("mainnet", other);
+  update("3");
+  assert.deepEqual(counts(), [2, 1]);
 });

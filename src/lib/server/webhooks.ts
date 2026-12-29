@@ -69,6 +69,14 @@ export function processWebhook(event: { id: string | number; type?: string; data
             .get(ref, String(data.card_id)) as { sandbox: number | null } | undefined;
           if (owner) sandbox = owner.sandbox ?? 1;
         }
+        if (known && sandbox === null) {
+          // An update can arrive before its payment has a card ID. If every payment it could belong to is of one kind, so is the card.
+          const kinds = database.prepare(`
+            SELECT DISTINCT COALESCE(json_extract(data,'$.tare_sandbox'),1) AS sandbox FROM card_payments
+            WHERE wallet=? AND (? OR json_extract(data,'$.card_id') IS NULL)`)
+            .all(ref, data.card_id == null ? 1 : 0) as { sandbox: number }[];
+          if (kinds.length === 1) sandbox = kinds[0].sandbox;
+        }
       }
     }
     if (!wallet) return;
