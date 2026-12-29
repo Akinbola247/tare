@@ -1,8 +1,8 @@
 # Tare
 
-**Know what stays yours.** Tare is a Solana trading app that shows what you'll keep after fees and estimated taxes, before you sell.
+**Know what's yours to spend.** Tare works out the tax you owe on your Solana trades, then lets you spend what's left with a virtual card.
 
-[Open Tare](https://tare-solana.fly.dev) · [Get a free 2026 tax review](https://tare-solana.fly.dev/#tax-review)
+[Open Tare](https://tare-solana.fly.dev) · [See an example](https://tare-solana.fly.dev/?example) · [Get a free 2026 tax review](https://tare-solana.fly.dev/#tax-review)
 
 ## Why Tare
 
