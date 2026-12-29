@@ -51,7 +51,7 @@ The tax review, wallet scans, and tax records are free.
 
 On mainnet swaps through Jupiter, Tare charges **0.5%**, in USDC. The fee is shown in the quote, already included in the amounts you see, and only paid if the swap succeeds. You also pay Solana's network fee. Virtual cards have separate issuing and top-up fees, shown before you pay.
 
-> **Status:** Mainnet trading and reserve transfers are live and use real funds. Virtual cards are still in test mode, on devnet.
+> **Status:** Mainnet trading and reserve transfers are live and use real funds. Test virtual cards work on devnet. Real cards on mainnet turn on when a live Vibed key is added.
 
 ---
 
@@ -74,7 +74,8 @@ Without any keys you get live markets, quotes, wallet reviews, and tax records. 
 | Feature | What to add to `.env.local` |
 |---|---|
 | Devnet trading | Nothing. Tare creates a devnet wallet at `data/devnet-treasury.json`. If automatic funding fails, send it devnet SOL from the [Solana faucet](https://faucet.solana.com). |
-| Test virtual cards | `VIBED_API_KEY`, using a `vbd_test_` key from [Vibed](https://vibed.cards/developers) |
+| Test virtual cards on devnet | `VIBED_API_KEY`, using a `vbd_test_` key from [Vibed](https://vibed.cards/developers) |
+| Real virtual cards on mainnet | See [Virtual cards](docs/operations.md#virtual-cards) |
 | More market requests | `JUPITER_API_KEY` from [Jupiter](https://developers.jup.ag/portal) |
 
 To run the production build instead:

@@ -7,7 +7,7 @@ import { holdings, publicActivity, syncState, syncWallet } from "@/lib/server/ch
 import { db, getAnnotations, getEvents, getSettings, saveSettings, transaction } from "@/lib/server/db";
 import { buildLedger } from "@/lib/accounting";
 import { buildTrade, createQuote, quoteSchema, submitTrade, tradeStatus, tradingEnabled } from "@/lib/server/trading";
-import { cardAction, cardPaymentSchema, cardsSandbox, createCardPayment, listCards, pricing, sandboxPay } from "@/lib/server/cards";
+import { cardAction, cardNetworks, cardPaymentSchema, createCardPayment, listCards, pricing, sandboxPay } from "@/lib/server/cards";
 import { buildReserve, reserveInfo, reserveSchema, reserveStatus, submitReserve } from "@/lib/server/reserves";
 import { ledgerCsv } from "@/lib/export";
 import { countryOf, normalizeSettings, taxYear } from "@/lib/tax";
@@ -79,8 +79,8 @@ async function route(req: Request, context: Context): Promise<Response> {
           network: network(),
           tradingEnabled: tradingEnabled(),
           vibedTrading: Boolean(process.env.VIBED_TERMINAL_KEY),
-          cardsAvailable: Boolean(process.env.VIBED_API_KEY),
-          cardsSandbox: cardsSandbox(),
+          cards: cardNetworks(),
+          supportEmail: process.env.SUPPORT_EMAIL || null,
         });
       case "markets": {
         const category = z.enum(CATEGORIES).parse(p.get("category") || "all");
@@ -152,7 +152,7 @@ async function route(req: Request, context: Context): Promise<Response> {
       }
       case "cards": {
         const wallet = await requireWallet();
-        return json({ ...await listCards(wallet), notifications: cardNotifications(wallet) });
+        return json({ ...await listCards(wallet), notifications: cardNotifications(wallet, network() === "devnet") });
       }
       case "cards/pricing":
         return json(await pricing());
@@ -306,8 +306,6 @@ async function route(req: Request, context: Context): Promise<Response> {
       }
       case "cards/payment": {
         const wallet = await requireWallet();
-        if (network() === "devnet" && !cardsSandbox()) throw new HttpError(403, "Live virtual cards are unavailable on devnet.");
-        if (network() === "mainnet" && cardsSandbox()) throw new HttpError(403, "Switch to devnet to use sandbox virtual cards.");
         return json(await createCardPayment(wallet, cardPaymentSchema.parse(input)));
       }
       case "cards/action": {

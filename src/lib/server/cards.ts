@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db } from "./db";
 import { cached, external, HttpError } from "./http";
-import { vibed } from "./trading";
+import { network } from "./network";
+import { tradingEnabled, vibed as request } from "./trading";
+import type { Network } from "../network";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const cardPaymentSchema = z.object({
@@ -16,13 +18,23 @@ export const cardPaymentSchema = z.object({
   requestId: z.uuid(),
 });
 
-export const cardsSandbox = () => Boolean(process.env.VIBED_API_KEY?.startsWith("vbd_test_"));
+// Devnet only ever uses a test key and mainnet only ever uses a live one, so test and real cards cannot mix.
+export function cardKey(net: Network = network()) {
+  const key = net === "devnet" ? process.env.VIBED_API_KEY : process.env.VIBED_LIVE_API_KEY;
+  return key?.startsWith(net === "devnet" ? "vbd_test_" : "vbd_live_") ? key : null;
+}
+
+export const cardNetworks = () => ({ mainnet: Boolean(cardKey("mainnet")), devnet: Boolean(cardKey("devnet")) });
+
+const sandbox = () => network() === "devnet";
+
+function vibed<T>(path: string, options: { method?: string; body?: unknown; idempotency?: string } = {}) {
+  return request<T>(path, { ...options, key: cardKey() });
+}
 
 function checkCardsEnabled() {
-  if (!process.env.VIBED_API_KEY) throw new HttpError(503, "Virtual cards are not configured yet.");
-  if (!cardsSandbox() && process.env.ENABLE_MAINNET_TRADING !== "true") {
-    throw new HttpError(403, "Live virtual cards are not enabled on this site.");
-  }
+  if (!cardKey()) throw new HttpError(503, sandbox() ? "Test virtual cards are not configured yet." : "Real virtual cards are not available yet.");
+  if (!sandbox() && !tradingEnabled()) throw new HttpError(403, "Real virtual cards are not enabled on this site.");
 }
 
 export function pricing() {
@@ -57,19 +69,19 @@ async function requireCard(wallet: string, id: string) {
 
 export async function listCards(wallet: string) {
   const prices = await pricing();
-  if (!process.env.VIBED_API_KEY) return { configured: false, pricing: prices, cards: [], payments: [] };
+  if (!cardKey()) return { configured: false, pricing: prices, cards: [], payments: [] };
   const cards = await ownedCards(wallet);
   const details = await Promise.all(cards.map(async c => safeCard(await vibed("/cards/" + encodeURIComponent(c.id)))));
   const rows = db().prepare(`SELECT id,data,created FROM card_payments WHERE wallet=?
     AND COALESCE(json_extract(data,'$.tare_sandbox'),1)=? ORDER BY created DESC LIMIT 20`)
-    .all(wallet, cardsSandbox() ? 1 : 0) as { id: string; data: string; created: number }[];
+    .all(wallet, sandbox() ? 1 : 0) as { id: string; data: string; created: number }[];
   const payments = [];
   for (const row of rows) {
     let data = JSON.parse(row.data);
-    if (data.id && !["completed", "failed", "expired"].includes(data.status)) {
+    if (data.id && !["completed", "failed", "expired", "underpaid"].includes(data.status)) {
       try {
         const fresh = await vibed<any>("/payments/" + encodeURIComponent(data.id));
-        data = { ...data, ...(fresh.payment ?? fresh), tare_sandbox: cardsSandbox() ? 1 : 0 };
+        data = { ...data, ...(fresh.payment ?? fresh), tare_sandbox: sandbox() ? 1 : 0 };
         const updated = db().prepare("UPDATE card_payments SET data=? WHERE id=? AND data=?").run(JSON.stringify(data), row.id, row.data);
         if (!updated.changes) {
           const latest = db().prepare("SELECT data FROM card_payments WHERE id=? AND wallet=?").get(row.id, wallet) as { data: string } | undefined;
@@ -79,7 +91,7 @@ export async function listCards(wallet: string) {
     }
     payments.push({ ...data, requestId: row.id, created: row.created });
   }
-  return { configured: true, sandbox: cardsSandbox(), pricing: prices, cards: details, payments };
+  return { configured: true, sandbox: sandbox(), pricing: prices, cards: details, payments };
 }
 
 export async function createCardPayment(wallet: string, input: z.infer<typeof cardPaymentSchema>) {
@@ -118,17 +130,19 @@ export async function createCardPayment(wallet: string, input: z.infer<typeof ca
     }),
   };
   database.prepare("INSERT INTO card_payments(id,wallet,data,created) VALUES(?,?,?,?)")
-    .run(input.requestId, wallet, JSON.stringify({ status: "creating", amount_usd: input.amount, tare_sandbox: cardsSandbox() ? 1 : 0 }), Date.now());
+    .run(input.requestId, wallet, JSON.stringify({ status: "creating", amount_usd: input.amount, tare_sandbox: sandbox() ? 1 : 0 }), Date.now());
   try {
     const result = await vibed<any>("/payments", { body: payload, idempotency: input.requestId });
     const payment = result.payment ?? result;
     if (!payment.id) throw new HttpError(502, "Vibed returned an incomplete payment.");
+    const livemode = result.livemode ?? payment.livemode;
+    if (livemode != null && livemode === sandbox()) throw new HttpError(502, "Vibed returned a payment for the wrong network.");
     database.prepare("UPDATE card_payments SET data=? WHERE id=?").run(
-      JSON.stringify({ ...payment, tare_sandbox: cardsSandbox() ? 1 : 0 }), input.requestId);
+      JSON.stringify({ ...payment, tare_sandbox: sandbox() ? 1 : 0 }), input.requestId);
     return payment;
   } catch (error) {
     database.prepare("UPDATE card_payments SET data=? WHERE id=?").run(
-      JSON.stringify({ status: "unknown", amount_usd: input.amount, tare_sandbox: cardsSandbox() ? 1 : 0 }), input.requestId);
+      JSON.stringify({ status: "unknown", amount_usd: input.amount, tare_sandbox: sandbox() ? 1 : 0 }), input.requestId);
     throw error;
   }
 }
@@ -148,11 +162,13 @@ export async function cardAction(wallet: string, id: string, action: string) {
 }
 
 export async function sandboxPay(wallet: string, id: string) {
-  if (!cardsSandbox()) throw new HttpError(403, "Sandbox payments require a Vibed sandbox key.");
+  if (!sandbox()) throw new HttpError(403, "Test payments are only available on devnet.");
+  checkCardsEnabled();
   const row = db().prepare("SELECT data FROM card_payments WHERE id=? AND wallet=?").get(id, wallet) as { data: string } | undefined;
   if (!row) throw new HttpError(404, "Payment not found.");
   const payment = JSON.parse(row.data);
   if (!payment.id) throw new HttpError(409, "Payment status is unknown.");
+  if (payment.tare_sandbox === 0) throw new HttpError(403, "Real payments cannot be completed with test funds.");
   let idempotency = randomUUID();
   // Vibed's sandbox can briefly fail to find a newly created payment.
   for (let attempt = 0; ; attempt++) {

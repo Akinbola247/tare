@@ -48,20 +48,21 @@ async function connect(page: Page) {
   await page.getByRole("dialog").getByRole("button", { name: "Test Wallet" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 }
-test("sandbox virtual card issuance, top-up, freezing, and unfreezing", async ({ page, baseURL }) => {
+test("test virtual card issuance, top-up, freezing, and unfreezing", async ({ page, baseURL }) => {
   const session = await (await page.request.get("/api/session")).json();
-  test.skip(!session.cardsSandbox || session.tradingEnabled, "Requires Vibed sandbox with mainnet disabled.");
+  test.skip(!session.cards.devnet, "Requires a Vibed test key.");
 
+  await page.context().addCookies([{ name: "tare-network", value: "devnet", url: baseURL! }]);
   await installWallet(page);
   try {
     await page.goto("/app/cards");
     await connect(page);
-    await expect(page.getByText("Vibed sandbox is active. These virtual cards use test funds.")).toBeVisible();
+    await expect(page.getByText("These are test cards with test funds.")).toBeVisible();
 
     await page.getByLabel("Amount to load (USD)").fill("10");
     await page.getByRole("button", { name: "Review payment" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Create payment" }).click();
-    await page.getByRole("button", { name: "Complete sandbox payment" }).click();
+    await page.getByRole("button", { name: "Pay with test funds" }).click();
     const card = page.locator(".bankcard");
     await expect(card).toBeVisible();
     await expect(card.locator(".card-balance")).toHaveText(/\$10\.00/);
@@ -70,7 +71,7 @@ test("sandbox virtual card issuance, top-up, freezing, and unfreezing", async ({
     await page.getByLabel("Amount to load (USD)").fill("5");
     await page.getByRole("button", { name: "Review payment" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Create payment" }).click();
-    await page.getByRole("button", { name: "Complete sandbox payment" }).click();
+    await page.getByRole("button", { name: "Pay with test funds" }).click();
     await expect(card.locator(".card-balance")).toHaveText(/\$15\.00/);
 
     await page.getByRole("button", { name: "Freeze", exact: true }).click();

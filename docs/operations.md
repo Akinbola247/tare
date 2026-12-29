@@ -29,7 +29,9 @@ Set secrets with `fly secrets set NAME=value --app <app>`. Other settings are in
 | `SOLANA_DEVNET_RPC_URL` | Yes | Dedicated devnet connection |
 | `JUPITER_API_KEY` | Yes | Used for quotes and trades. Market data also uses it when `JUPITER_RPS` is 5 or more |
 | `JUPITER_RPS` | | Requests per second your Jupiter plan allows. Defaults to 1 |
-| `VIBED_API_KEY` | Yes | `vbd_test_` for test cards or `vbd_live_` for real cards |
+| `VIBED_API_KEY` | Yes | `vbd_test_` key for test cards on devnet |
+| `VIBED_LIVE_API_KEY` | Yes | `vbd_live_` key for real cards on mainnet |
+| `SUPPORT_EMAIL` | | Shown to customers whose card payment needs a refund |
 | `VIBED_WEBHOOK_SECRET` | Yes | Verifies card updates sent to `/api/webhooks/vibed` |
 | `VIBED_TERMINAL_KEY` | Yes | Optional second trading provider |
 | `DEVNET_TREASURY_KEY` | Yes | Base64-encoded devnet keypair that pays for test trades. Never use it for real funds |
@@ -52,7 +54,22 @@ Vibed only accepts a payout wallet that already has a USDC account, so its tradi
 
 To stop trading, set the value back to `false` and deploy.
 
-Live cards are optional. While `VIBED_API_KEY` is a test key, cards stay on devnet with test funds. A live key also needs a funded Vibed balance and its webhook pointed at the site.
+## Virtual cards
+
+Devnet always uses the test key and mainnet always uses the live key, so test and real cards can't mix. To turn on real cards:
+
+1. Create a `vbd_live_` key at [vibed.cards/developers](https://vibed.cards/developers). Customers pay for their own cards, so no prepaid balance is needed.
+2. In the same dashboard, set the webhook to `https://<your site>/api/webhooks/vibed`. Vibed shows its secret once.
+3. Save the key, the webhook secret, and a support email:
+
+   ```sh
+   fly secrets set VIBED_LIVE_API_KEY=... VIBED_WEBHOOK_SECRET=... SUPPORT_EMAIL=... --app tare-solana
+   ```
+
+4. Press **Send test event** in the dashboard. It should report success.
+5. Buy the cheapest online card with your own money and check that it loads, reveals its details, and freezes.
+
+**Refunds are manual.** If a customer pays and the card can't be loaded, or they send too little, Vibed puts their USDC in your Vibed balance, not back in their wallet. Tare tells the customer and logs `card_payment_needs_refund` with the payment ID. Find the payment in the Vibed dashboard, then send the USDC back to the customer.
 
 ## Monitoring and backups
 

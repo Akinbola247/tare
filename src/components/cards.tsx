@@ -42,7 +42,7 @@ export function Cards() {
   const { wallet, session, openConnect, portfolio, ledger, network, setNetwork } = useSession();
   const prices = useResource<Pricing>("cards/pricing");
   const cards = useResource<{ configured: boolean; cards: Card[]; payments: Any[]; notifications?: { id: string; message: string; created: number }[] }>(
-    wallet && session?.cardsAvailable ? `cards?wallet=${wallet}` : null, 30000);
+    wallet && session?.cards[network] ? `cards?wallet=${wallet}&network=${network}` : null, 15000);
   const [type, setType] = useState<"online" | "standard">("online");
   const [target, setTarget] = useState("");
   const [value, setValue] = useState("10");
@@ -70,8 +70,10 @@ export function Cards() {
   const plan = reservePlan(ledger.data, reserves.data);
   const reserve = plan?.remaining ?? null;
   const spendable = reserve != null && portfolio.data ? Math.max(0, stable - reserve) : null;
-  const wrongNetwork = Boolean(session?.cardsAvailable && (network === "devnet" ? !session.cardsSandbox : session.cardsSandbox));
-  const enabled = Boolean(session?.cardsAvailable && !wrongNetwork && (session.cardsSandbox || session.tradingEnabled));
+  const sandbox = network === "devnet", other = sandbox ? "mainnet" : "devnet";
+  const available = Boolean(session?.cards[network]);
+  const enabled = available && Boolean(sandbox || session?.tradingEnabled);
+  const refund = !sandbox && cards.data?.payments.find(p => ["failed", "underpaid"].includes(p.status));
 
   async function action(card: Card, name: string) {
     setBusy(true); setError(null);
@@ -114,17 +116,20 @@ export function Cards() {
     <PageHead title="Virtual card" description="Fund a prepaid virtual card with USDC while keeping track of your tax reserve.">
       {cards.data && <button className="btn secondary" onClick={cards.reload}><RefreshCw size={16} />Refresh</button>}
     </PageHead>
-    {session && !session.cardsAvailable && <div className="notice">Virtual card issuance is not available in this environment yet. Current pricing is shown below.</div>}
-    {session?.cardsSandbox && <div className="notice"><div>Vibed sandbox is active. These virtual cards use test funds.
-      {network === "mainnet" && <> <button type="button" className="text-button" onClick={() => setNetwork("devnet")}>Switch to devnet</button></>}</div></div>}
-    {wrongNetwork && network === "devnet" && <div className="notice">Switch to mainnet to use live virtual cards.</div>}
-    {session?.cardsAvailable && !enabled && <div className="notice">Live virtual card purchases are disabled until Tare goes live.</div>}
+    {session && !available && <div className="notice"><div>{sandbox ? "Test virtual cards" : "Real virtual cards"} are not available yet. Current pricing is shown below.
+      {session.cards[other] && <> <button type="button" className="text-button" onClick={() => setNetwork(other)}>{sandbox ? "Use a real card on mainnet" : "Try a test card on devnet"}</button></>}</div></div>}
+    {available && sandbox && <div className="notice">These are test cards with test funds. They can&apos;t be used in shops.</div>}
+    {available && enabled && !sandbox && <div className="notice">These are real cards paid for with real USDC.</div>}
+    {available && !enabled && <div className="notice">New real virtual cards and top-ups are paused. You can still manage your existing cards.</div>}
+    {refund && <div className="notice"><div>{refund.status === "failed" ? "A card payment arrived, but the card could not be loaded." : "A card payment was less than the amount due, so the card was not loaded."} Your
+      USDC is in Tare&apos;s account with Vibed. If it hasn&apos;t been returned to you yet, {session?.supportEmail
+        ? <>email <a className="text-link" href={`mailto:${session.supportEmail}`}>{session.supportEmail}</a> with payment ID {refund.id}.</> : <>keep payment ID {refund.id} for your refund request.</>}</div></div>}
     <ErrorBox error={error || cards.error} />
     {cards.loading && <Loading text="Loading your virtual cards…" />}
     {Boolean(cards.data?.cards.length) && <div className="cards-grid">{cards.data!.cards.map(c => <section className="panel" key={c.id}>
       <div className="bankcard"><div className="between"><strong className="wordmark">tare</strong><span>Virtual card</span></div>
         <div><span>Available balance</span><div className="card-balance">{c.balance == null ? "—" : money(Number(c.balance))}</div></div>
-        <div className="between"><span>{c.last4 ? `Ending in ${c.last4}` : "Activation pending"}</span><span>{c.frozen ? "Frozen" : c.status}</span></div>
+        <div className="between"><span>{c.last4 ? `Ending in ${c.last4}` : "Switching on"}</span><span>{c.frozen ? "Frozen" : c.status}</span></div>
       </div>
       {c.stale && <p className="muted small">The card provider returned a previously recorded balance.</p>}
       <div className="actions card-actions">
@@ -199,12 +204,12 @@ export function Cards() {
           <td>{new Date(payment.created).toLocaleDateString("en-GB")}</td><td>{money(Number(payment.amount_usd))}</td>
           <td>{payment.pay_amount != null ? `${payment.pay_amount} USDC` : "—"}</td><td>{payment.status}</td>
           <td className="right"><div className="actions end">
-            {payment.status === "waiting" && safeUrl(payment.checkout_url) && <a className="btn small-btn" href={safeUrl(payment.checkout_url)} target="_blank" rel="noreferrer">Pay with USDC</a>}
-            {payment.status === "waiting" && session?.cardsSandbox && <button className="btn secondary small-btn" disabled={busy} onClick={async () => {
+            {!sandbox && payment.status === "waiting" && safeUrl(payment.checkout_url) && <a className="btn small-btn" href={safeUrl(payment.checkout_url)} target="_blank" rel="noreferrer">Pay with USDC</a>}
+            {sandbox && payment.status === "waiting" && <button className="btn secondary small-btn" disabled={busy} onClick={async () => {
               setBusy(true); setError(null);
               try { await api("cards/sandbox-pay", { id: payment.requestId }); cards.reload(); }
               catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
-            }}>Complete sandbox payment</button>}
+            }}>Pay with test funds</button>}
           </div></td>
         </tr>)}</tbody>
       </table></div>
@@ -218,7 +223,9 @@ export function Cards() {
 
     {review && <Modal title="Review virtual card payment" onClose={() => { if (!busy) setReview(false); }}>
       <dl className="rows"><Row label="Amount loaded">{money(n)}</Row><Row label="Estimated total">{money(total)}</Row></dl>
-      <p className="muted">Creating this payment gives you a checkout link. You pay only after approving the USDC payment.</p>
+      <p className="muted">{sandbox ? "This uses test funds. No real money is involved."
+        : "This creates a Vibed checkout link that lasts 24 hours. Nothing is charged until you send the USDC, and money loaded onto a card can't be moved back to your wallet."}</p>
+      {!sandbox && !selected && <p className="muted">A new card can take up to 10 minutes to switch on after you pay.</p>}
       <button className="btn full" disabled={busy} onClick={() => void create()}>{busy ? "Creating payment…" : "Create payment"}</button>
     </Modal>}
     {detail && <Modal title={detail.title} onClose={() => setDetail(null)}>

@@ -114,6 +114,9 @@ export function db(): DatabaseSync {
       status TEXT NOT NULL, created INTEGER NOT NULL, signature TEXT
     );
   `);
+  // Older databases do not record whether a card notification was for a test card.
+  const columns = database.prepare("PRAGMA table_info(card_notifications)").all() as { name: string }[];
+  if (!columns.some(c => c.name === "sandbox")) database.exec("ALTER TABLE card_notifications ADD COLUMN sandbox INTEGER");
   globalDb.tareDb = database;
   return database;
 }

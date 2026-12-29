@@ -32,8 +32,8 @@ const quotes = new Map<string, StoredQuote>();
 
 export const tradingEnabled = () => process.env.ENABLE_MAINNET_TRADING === "true";
 
-export async function vibed<T>(path: string, options: { method?: string; body?: unknown; terminal?: boolean; idempotency?: string } = {}): Promise<T> {
-  const key = options.terminal ? process.env.VIBED_TERMINAL_KEY : process.env.VIBED_API_KEY;
+export async function vibed<T>(path: string, options: { method?: string; body?: unknown; terminal?: boolean; key?: string | null; idempotency?: string } = {}): Promise<T> {
+  const key = options.terminal ? process.env.VIBED_TERMINAL_KEY : options.key;
   if (!key) throw new HttpError(503, options.terminal ? "Vibed trading is not configured yet." : "Virtual cards are not configured yet.");
   const { external } = await import("./http");
   return external<T>("https://vibed.cards/api/v1" + path, {

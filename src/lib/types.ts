@@ -166,6 +166,6 @@ export interface SessionInfo {
   wallet: string | null;
   tradingEnabled: boolean;
   vibedTrading: boolean;
-  cardsAvailable: boolean;
-  cardsSandbox: boolean;
+  cards: { mainnet: boolean; devnet: boolean };
+  supportEmail: string | null;
 }
