@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import type { Annotation, ChainEvent, Settings } from "../types";
+import { separateTip } from "../tips";
 import { network } from "./network";
 
 const globalDb = globalThis as unknown as { tareDb?: DatabaseSync };
@@ -117,8 +118,32 @@ export function db(): DatabaseSync {
   // Older databases do not record whether a card notification was for a test card.
   const columns = database.prepare("PRAGMA table_info(card_notifications)").all() as { name: string }[];
   if (!columns.some(c => c.name === "sandbox")) database.exec("ALTER TABLE card_notifications ADD COLUMN sandbox INTEGER");
+  reclassifyTippedSwaps(database);
   globalDb.tareDb = database;
   return database;
+}
+
+// Swaps that included a SOL tip used to be saved as unrecognized transactions. Values are filled in on the next sync.
+function reclassifyTippedSwaps(database: DatabaseSync) {
+  if ((database.prepare("PRAGMA user_version").get() as { user_version: number }).user_version >= 1) return;
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    for (const table of ["events", "devnet_events"]) {
+      const rows = database.prepare(`SELECT wallet,signature,data FROM ${table}
+        WHERE json_extract(data,'$.kind')='other' AND json_array_length(data,'$.changes')=3`).all() as { wallet: string; signature: string; data: string }[];
+      for (const row of rows) {
+        const event = JSON.parse(row.data) as ChainEvent;
+        const { changes, tip } = separateTip(event.changes);
+        if (!tip) continue;
+        const next = { ...event, kind: "swap", changes, feeSol: event.feeSol + tip, feeUsd: null, valueUsd: null, valueSource: null, valuationAttemptedAt: undefined };
+        database.prepare(`UPDATE ${table} SET data=? WHERE wallet=? AND signature=?`).run(JSON.stringify(next), row.wallet, row.signature);
+      }
+    }
+    database.exec("PRAGMA user_version=1; COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export function transaction<T>(fn: () => T): T {

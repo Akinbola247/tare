@@ -1,4 +1,5 @@
 import "server-only";
+import { separateTip } from "../tips";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { cached, HttpError } from "./http";
 import { db, getEvents, saveEvent, transaction } from "./db";
@@ -206,9 +207,9 @@ export function parseTransaction(tx: Raw, wallet: string): Omit<ChainEvent, "fee
     add(SOL, lamports / 1e9);
   }
 
-  const changes = [...deltas]
+  const { changes, tip } = separateTip([...deltas]
     .filter(([mint, n]) => Math.abs(n) > (mint === SOL ? 0.000000001 : 1e-12))
-    .map(([mint, amount]) => ({ mint, amount }));
+    .map(([mint, amount]) => ({ mint, amount })));
 
   let kind: ChainEvent["kind"] = "other";
   const negative = changes.filter(c => c.amount < 0).length;
@@ -225,7 +226,7 @@ export function parseTransaction(tx: Raw, wallet: string): Omit<ChainEvent, "fee
     kind = instructions.some((i: Raw) => i.programId && !simplePrograms.has(i.programId)) ? "swap" : "other";
   } else if (negative === 0) kind = "incoming";
   else if (positive === 0) kind = "outgoing";
-  return { ...base, kind, changes };
+  return { ...base, feeSol: feeSol + tip, kind, changes };
 }
 
 function priceRequests(parsed: ReturnType<typeof parseTransaction>): PriceRequest[] {
