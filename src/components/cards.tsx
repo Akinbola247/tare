@@ -142,7 +142,7 @@ export function Cards() {
           "This is an estimate based on your tax records."}</small></div>
       <dl className="rows">
         <Row label={network === "devnet" ? "Test dollars (tUSD) in your wallet" : "USDC and USDT in your wallet"}>{wallet && portfolio.data ? money(stable) : "—"}</Row>
-        <Row label="Estimated tax still to set aside">{reserve == null ? "—" : `−${money(reserve)}`}</Row>
+        <Row label="Estimated tax still to set aside">{reserve ? `−${money(reserve)}` : money(reserve)}</Row>
         <Row label="Yours to spend" total>{money(spendable)}</Row>
       </dl>
       {!wallet ? <div className="actions"><button className="btn light" onClick={openConnect}>Connect your wallet</button><Link className="btn dark-outline" href="/?example">Try an example</Link></div> :

@@ -247,7 +247,7 @@ export function TaxReview({ startWithExample = false }: { startWithExample?: boo
               sum("incomplete") > 0 ? "This can change once every transaction is reviewed." : "What's left after your estimated tax."}</small></div>
           <dl className="rows">
             <Row label="USDC and USDT in this wallet">{money(balance)}</Row>
-            <Row label={`Estimated tax for ${period}`}>{tax == null ? "—" : `−${money(tax)}`}</Row>
+            <Row label={`Estimated tax for ${period}`}>{tax ? `−${money(tax)}` : money(tax)}</Row>
             <Row label="Yours to spend" total>{money(safe)}</Row>
           </dl>
           <Link className="btn light" href={safe && !example ? `/app/cards?amount=${(Math.floor(safe * 100) / 100).toFixed(2)}` : "/app/cards"}>Load it on a virtual card</Link>
