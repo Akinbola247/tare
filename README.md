@@ -2,7 +2,7 @@
 
 **Know what's yours to spend.** Tare works out the tax you owe on your Solana trades, then lets you spend what's left with a virtual card.
 
-[Open Tare](https://tare-solana.fly.dev) · [See an example](https://tare-solana.fly.dev/?example) · [Get a free 2026 tax review](https://tare-solana.fly.dev/#tax-review)
+[Open Tare](https://tare-solana.fly.dev) · [Try a test card](https://tare-solana.fly.dev/#card-demo) · [See an example](https://tare-solana.fly.dev/?example) · [Get a free 2026 tax review](https://tare-solana.fly.dev/#tax-review)
 
 ## Why Tare
 
@@ -13,6 +13,8 @@ Tare puts the whole result in front of you when it matters: what the tokens cost
 ## What you can do
 
 **Know what's yours to spend.** Tare subtracts the tax you still owe from your USDC and USDT, then suggests the most you can load onto a virtual card, including fees. Cards are issued by [Vibed](https://vibed.cards).
+
+**Try a card without a wallet.** Load a [test card](https://tare-solana.fly.dev/#card-demo) with an example wallet's money, buy a coffee, then try to spend the tax money. The payment is declined, because that money was never on the card.
 
 **Review a wallet for free.** Paste any Solana address to see its realized gains, losses, and estimated taxes for 2026. Fix anything Tare couldn't identify, then download a CSV for your accountant. You don't need an account or a wallet connection. To see a finished review first, open the [example](https://tare-solana.fly.dev/?example).
 
@@ -74,7 +76,7 @@ Without any keys you get live markets, quotes, wallet reviews, and tax records. 
 | Feature | What to add to `.env.local` |
 |---|---|
 | Devnet trading | Nothing. Tare creates a devnet wallet at `data/devnet-treasury.json`. If automatic funding fails, send it devnet SOL from the [Solana faucet](https://faucet.solana.com). |
-| Test virtual cards on devnet | `VIBED_API_KEY`, using a `vbd_test_` key from [Vibed](https://vibed.cards/developers) |
+| Test virtual cards on devnet, and the card demo | `VIBED_API_KEY`, using a `vbd_test_` key from [Vibed](https://vibed.cards/developers) |
 | Real virtual cards on mainnet | See [Virtual cards](docs/operations.md#virtual-cards) |
 | More market requests | `JUPITER_API_KEY` from [Jupiter](https://developers.jup.ag/portal) |
 

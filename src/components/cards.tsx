@@ -12,6 +12,7 @@ import { api, money } from "@/lib/format";
 import { cardTotal, largestLoad, safeToSpend } from "@/lib/spend";
 import { STABLES, USDC } from "@/lib/types";
 import { errorMessage } from "@/lib/wallets";
+import { CardDemo } from "./card-demo";
 import { useSession } from "./session";
 import { ErrorBox, Loading, Modal, PageHead, Row, safeUrl, useResource } from "./ui";
 
@@ -127,14 +128,20 @@ export function Cards() {
     {session && !available && <div className="notice"><div>{sandbox ? "Test virtual cards" : "Real virtual cards"} are not available yet. Current pricing is shown below.
       {session.cards[other] && <> <button type="button" className="text-button" onClick={() => setNetwork(other)}>{sandbox ? "Use a real card on mainnet" : "Try a test card on devnet"}</button></>}</div></div>}
     {available && sandbox && <div className="notice">These are test cards with test funds. They can&apos;t be used in shops.</div>}
-    {available && enabled && !sandbox && <div className="notice">These are real cards paid for with real USDC.</div>}
+    {wallet && available && enabled && !sandbox && <div className="notice">These are real cards paid for with real USDC.</div>}
     {available && !enabled && <div className="notice">New real virtual cards and top-ups are paused. You can still manage your existing cards.</div>}
     {refund && <div className="notice"><div>{refund.status === "failed" ? "A card payment arrived, but the card could not be loaded." : "A card payment was less than the amount due, so the card was not loaded."} Your
       USDC is in Tare&apos;s account with Vibed. If it hasn&apos;t been returned to you yet, {session?.supportEmail
         ? <>email <a className="text-link" href={`mailto:${session.supportEmail}`}>{session.supportEmail}</a> with payment ID {refund.id}.</> : <>keep payment ID {refund.id} for your refund request.</>}</div></div>}
-    <section className="spend-hero" aria-label="Safe to spend">
+    {session && !wallet ? <section className="panel demo-panel">
+      <div><h2>Try it without a wallet</h2>
+        <p className="muted">Load a test card with an example wallet&apos;s money, spend from it, then try to spend the tax money too.</p>
+        <p className="muted">Connect your own wallet to see what&apos;s yours to spend and get a real card.</p>
+        <button className="btn" onClick={openConnect}>Connect your wallet</button></div>
+      <CardDemo />
+    </section> : <section className="spend-hero" aria-label="Safe to spend">
       <div><span>Safe to spend</span><strong data-testid="safe-to-spend">{money(spendable)}</strong>
-        <small>{!wallet ? "Connect your wallet to see how much is yours after tax." :
+        <small>{!wallet ? "Loading…" :
           portfolio.error || ledger.error || reserves.error ? "Some of your data could not be loaded. Refresh the page to try again." :
           !ledger.data || !portfolio.data || !reserves.data ? "Working it out…" :
           !plan ? "Set your tax rate at the top of the page to see this." :
@@ -145,12 +152,11 @@ export function Cards() {
         <Row label="Estimated tax still to set aside">{reserve ? `−${money(reserve)}` : money(reserve)}</Row>
         <Row label="Yours to spend" total>{money(spendable)}</Row>
       </dl>
-      {!wallet ? <div className="actions"><button className="btn light" onClick={openConnect}>Connect your wallet</button><Link className="btn dark-outline" href="/?example">Try an example</Link></div> :
-        enabled && loadable >= minimum && loadable > 0 ? <button className="btn light" onClick={() => {
+      {enabled && loadable >= minimum && loadable > 0 ? <button className="btn light" onClick={() => {
           setValue(loadable.toFixed(2)); document.getElementById("card-funding")?.scrollIntoView({ behavior: "smooth" });
         }}>Load up to {money(loadable)}</button> :
         spendable != null && fee ? <small>{`The smallest ${selected ? "top-up" : "new card"} costs ${money(cardTotal(minimum, fee, issue))} including fees.`}</small> : null}
-    </section>
+    </section>}
     <ErrorBox error={error || cards.error} />
     {cards.loading && <Loading text="Loading your virtual cards…" />}
     {Boolean(cards.data?.cards.length) && <div className="cards-grid">{cards.data!.cards.map(c => <section className="panel" key={c.id}>
@@ -210,11 +216,11 @@ export function Cards() {
       <section className="panel">
         <h2>Keep your tax reserve separate</h2>
         <p className="muted">Tare estimates how much to set aside from your recorded gains. You decide how much to spend and how much to keep.</p>
-          <dl className="rows">
+          {wallet && <dl className="rows">
             <Row label="Unpaid estimated taxes">{money(plan?.unpaid)}</Row>
             <Row label="Already in your tax reserve">{money(plan?.reserved)}</Row>
             <Row label="Still to set aside" total>{money(reserve)}</Row>
-          </dl>
+          </dl>}
           {wallet && <Link className="text-link" href="/app/reserves">Manage tax reserve</Link>}
           <ErrorBox error={reserves.error} retry={reserves.reload} />
         <p className="muted small">Virtual cards are prepaid. Funds loaded onto a virtual card cannot currently be withdrawn back to your wallet through Tare.</p>

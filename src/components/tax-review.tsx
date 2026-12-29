@@ -250,7 +250,8 @@ export function TaxReview({ startWithExample = false }: { startWithExample?: boo
             <Row label={`Estimated tax for ${period}`}>{tax ? `−${money(tax)}` : money(tax)}</Row>
             <Row label="Yours to spend" total>{money(safe)}</Row>
           </dl>
-          <Link className="btn light" href={safe && !example ? `/app/cards?amount=${(Math.floor(safe * 100) / 100).toFixed(2)}` : "/app/cards"}>Load it on a virtual card</Link>
+          {example ? <a className="btn light" href="#card-demo">Try it on a test card</a> :
+            <Link className="btn light" href={safe ? `/app/cards?amount=${(Math.floor(safe * 100) / 100).toFixed(2)}` : "/app/cards"}>Load it on a virtual card</Link>}
         </div>}
 
         <div className="stats-grid">

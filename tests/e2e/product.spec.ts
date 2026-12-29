@@ -54,29 +54,48 @@ async function connect(page: Page) {
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 }
 
-test("landing page calculates a sale using a live quote", async ({ page }) => {
+async function tryTestCard(page: Page) {
+  const demo = page.getByRole("region", { name: "Virtual card demo" });
+  await expect(demo.getByTestId("demo-balance")).toHaveText(/^\$6,9\d\d\.\d{2}$/);
+  await demo.getByRole("button", { name: "Load a test card" }).click();
+  await expect(demo.getByText(/Ending in \d{4}/)).toBeVisible();
+  const loaded = await demo.getByTestId("demo-balance").innerText();
+  await demo.getByRole("button", { name: "Spend the tax money too" }).click();
+  await expect(demo.getByRole("status")).toContainText("was never on the card");
+  await expect(demo.getByTestId("demo-balance")).toHaveText(loaded);
+  await demo.getByRole("button", { name: /Buy a coffee/ }).click();
+  await expect(demo.getByRole("status")).toContainText("Approved");
+  await expect(demo.getByTestId("demo-balance")).not.toHaveText(loaded);
+  await demo.getByRole("button", { name: "Freeze card", exact: true }).click();
+  await expect(demo.getByRole("button", { name: "Unfreeze card" })).toBeEnabled();
+  await demo.getByRole("button", { name: /Book a flight/ }).click();
+  await expect(demo.getByRole("status")).toContainText("the card is frozen");
+  const overflow = await demo.evaluate(e => Math.max(e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth - window.innerWidth));
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+test("landing page leads to a test card anyone can try", async ({ page }) => {
+  test.skip(!(await (await page.request.get("/api/session")).json()).cards.devnet, "Requires a Vibed test key.");
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Know what");
-  await page.getByLabel("Original cost ($)").fill("20");
-  await page.getByLabel("Tax rate (%)", { exact: true }).fill("20");
-  await page.getByRole("button", { name: "Calculate with live quote" }).click();
-  for (const label of ["SOL to sell", "Original cost ($)", "Tax rate (%)"]) {
-    expect(await page.getByLabel(label, { exact: true }).evaluate(input => {
-      const { color, backgroundColor } = getComputedStyle(input);
-      const [text, background] = [color, backgroundColor].map(c => c.match(/\d+/g)!.slice(0, 3).reduce((sum, v) => sum + Number(v), 0));
-      return Math.abs(text - background);
-    }), `${label} must be readable`).toBeGreaterThan(300);
-  }
-  await expect(page.getByTestId("landing-net")).toHaveText(/^\$[\d,]+\.\d{2}$/);
-  await expect(page.getByText("Left after setting aside tax")).toBeVisible();
+  await page.locator(".hero").getByRole("button", { name: "Try an example" }).click();
+  await page.getByRole("link", { name: "Try it on a test card" }).click();
+  await expect(page.getByRole("button", { name: "Load a test card" })).toBeInViewport();
+  await tryTestCard(page);
   await page.getByRole("tab", { name: "Tokenized stocks" }).click();
   await expect(page.locator(".landing-market tbody tr").first()).toBeVisible();
-  await page.locator("#scan").getByLabel("Solana wallet address").fill("invalid");
-  await page.getByRole("button", { name: "Scan wallet" }).click();
-  await expect(page.locator("#scan").getByRole("alert")).toContainText("valid Solana");
   expect(errors).toEqual([]);
+});
+
+test("the card page offers a test card before a wallet is connected", async ({ page }) => {
+  test.skip(!(await (await page.request.get("/api/session")).json()).cards.devnet, "Requires a Vibed test key.");
+  await page.goto("/app/cards");
+  await expect(page.getByRole("heading", { name: "Try it without a wallet" })).toBeVisible();
+  await tryTestCard(page);
+  const forged = await page.request.post("/api/demo/action", { data: { token: "made-up", action: "freeze" } });
+  expect(forged.status()).toBe(410);
 });
 
 test("the example shows a finished review and a picture to share", async ({ page }) => {
@@ -135,6 +154,9 @@ test("markets, search, charts, and live trading quotes", async ({ page }) => {
 
 test("public wallet scan reads Solana balances", async ({ page }) => {
   await page.goto("/app/wallet");
+  await page.getByLabel("Solana wallet address").fill("invalid");
+  await page.getByRole("button", { name: "Scan wallet" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("valid Solana");
   await page.getByLabel("Solana wallet address").fill("FDYyAvtqbwUsCweJTQ2L2fUfmG6utbXUiedBPBKBywcL");
   await page.getByRole("button", { name: "Scan wallet" }).click();
   await expect(page.getByRole("heading", { name: "Holdings" })).toBeVisible({ timeout: 60000 });
