@@ -1,6 +1,6 @@
 export const REVIEW_EVENTS = ["review_started", "review_returned", "review_completed", "review_exported"] as const;
 export type ReviewEvent = typeof REVIEW_EVENTS[number];
-export type UsageEvent = ReviewEvent | "records_exported" | "reserve_confirmed";
+export type UsageEvent = ReviewEvent | "records_exported" | "card_demo_started" | "reserve_confirmed";
 
 const LAST_REVIEW = "tare-review-last-day";
 

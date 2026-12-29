@@ -21,6 +21,7 @@ import {
 import { countUsage } from "@/lib/server/usage";
 import { REVIEW_EVENTS } from "@/lib/usage";
 import { SOL, STABLES } from "@/lib/types";
+import { demoAction, demoActionSchema, startDemo } from "@/lib/server/demo";
 import { cardNotifications, processWebhook } from "@/lib/server/webhooks";
 
 export const runtime = "nodejs";
@@ -308,6 +309,15 @@ async function route(req: Request, context: Context): Promise<Response> {
         const wallet = await requireWallet();
         return json(await createCardPayment(wallet, cardPaymentSchema.parse(input)));
       }
+      case "demo/card": {
+        rateLimit(req, "demo-card", 10);
+        const demo = await startDemo();
+        await countUsage("card_demo_started", "devnet");
+        return json(demo);
+      }
+      case "demo/action":
+        rateLimit(req, "demo-action", 40);
+        return json(await demoAction(demoActionSchema.parse(input)));
       case "cards/action": {
         const wallet = await requireWallet();
         const data = z.object({

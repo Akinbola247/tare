@@ -115,6 +115,8 @@ export function startMaintenance() {
       db().prepare("DELETE FROM market_cache WHERE updated<?").run(Date.now() - 7 * 86400000);
       const { cleanPublicReviews } = await import("./public-review");
       cleanPublicReviews();
+      const { warmDemo } = await import("./demo");
+      await warmDemo();
     } catch (error) {
       console.error("Maintenance failed", error instanceof Error ? error.message : "Unknown error");
     } finally {

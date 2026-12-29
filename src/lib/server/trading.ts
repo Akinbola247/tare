@@ -32,11 +32,22 @@ const quotes = new Map<string, StoredQuote>();
 
 export const tradingEnabled = () => process.env.ENABLE_MAINNET_TRADING === "true";
 
+// Vibed's test system loses changes that overlap with any other request, even a read, so requests take turns.
+// Kept globally because Next.js loads this file separately for background work and for requests.
+const queue = (globalThis as unknown as { tareTestQueue?: { last: Promise<unknown>; waiting: number } }).tareTestQueue ??= { last: Promise.resolve(), waiting: 0 };
+function inTurn<T>(send: () => Promise<T>): Promise<T> {
+  if (queue.waiting >= 30) throw new HttpError(503, "Test cards are busy right now. Please try again in a minute.");
+  queue.waiting++;
+  const result = queue.last.then(send).finally(() => { queue.waiting--; });
+  queue.last = result.catch(() => undefined);
+  return result;
+}
+
 export async function vibed<T>(path: string, options: { method?: string; body?: unknown; terminal?: boolean; key?: string | null; idempotency?: string } = {}): Promise<T> {
   const key = options.terminal ? process.env.VIBED_TERMINAL_KEY : options.key;
   if (!key) throw new HttpError(503, options.terminal ? "Vibed trading is not configured yet." : "Virtual cards are not configured yet.");
   const { external } = await import("./http");
-  return external<T>("https://vibed.cards/api/v1" + path, {
+  const send = () => external<T>("https://vibed.cards/api/v1" + path, {
     method: options.method || (options.body === undefined ? "GET" : "POST"),
     headers: {
       ...(options.terminal ? { "x-vibed-key": key } : { Authorization: `Bearer ${key}` }),
@@ -45,6 +56,13 @@ export async function vibed<T>(path: string, options: { method?: string; body?: 
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   }, "Vibed");
+  if (!key.startsWith("vbd_test_")) return send();
+  return inTurn(send).catch(error => {
+    if (error instanceof HttpError && error.message.includes("open cards")) {
+      throw new HttpError(503, "There are no new test cards left right now. Sign out to try the card demo instead.");
+    }
+    throw error;
+  });
 }
 
 const QUOTE_ONLY_WALLET = "11111111111111111111111111111112";

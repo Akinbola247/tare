@@ -69,6 +69,15 @@ Devnet always uses the test key and mainnet always uses the live key, so test an
 4. Press **Send test event** in the dashboard. It should report success.
 5. Buy the cheapest online card with your own money and check that it loads, reveals its details, and freezes.
 
+**Test cards are limited.** Vibed's test account holds 50 cards and can't close them one by one. The card demo reuses up to 10 of them. Each new test card that someone requests on devnet, and each run of `cards.spec.ts`, uses another. When none are left, Tare says so and the demo keeps working. To start over, delete every test card and restart the site:
+
+```sh
+curl -X POST https://vibed.cards/api/v1/sandbox/reset -H "Authorization: Bearer $VIBED_API_KEY"
+fly apps restart tare-solana
+```
+
+Use a separate test key for each site you run, because Vibed's test system can lose changes when two sites use the same account at once.
+
 **Refunds are manual.** If a customer pays and the card can't be loaded, or they send too little, Vibed puts their USDC in your Vibed balance, not back in their wallet. Tare tells the customer and logs `card_payment_needs_refund` with the payment ID. Find the payment in the Vibed dashboard, then send the USDC back to the customer.
 
 ## Monitoring and backups

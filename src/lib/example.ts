@@ -1,3 +1,5 @@
+import { buildLedger } from "./accounting";
+import { annualTaxes } from "./tax";
 import { SOL, USDC, type Annotation, type Change, type ChainEvent } from "./types";
 
 // Made-up trades that show a finished review without using anyone's real wallet.
@@ -35,3 +37,4 @@ export const exampleAnnotations: Record<string, Annotation> = { "example-2025-03
 export const exampleTokens = [[SOL, "SOL"], [USDC, "USDC"], [JUP, "JUP"], [WIF, "WIF"], [BONK, "BONK"], [JTO, "JTO"]]
   .map(([mint, symbol]) => ({ mint, symbol }));
 export const exampleBalance = exampleEvents.reduce((sum, e) => sum + (e.changes.find(c => c.mint === USDC)?.amount ?? 0), 0);
+export const exampleTax = annualTaxes(buildLedger(exampleEvents, exampleAnnotations, EXAMPLE_RATES).years, EXAMPLE_RATES)!["2026"].tax;
