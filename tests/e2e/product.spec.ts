@@ -152,6 +152,25 @@ test("markets, search, charts, and live trading quotes", async ({ page }) => {
   await expect(page.getByRole("tabpanel").locator("tbody tr").first()).toBeVisible();
 });
 
+test("a connected wallet trades through Vibed when its terminal is connected", async ({ page }) => {
+  await installWallet(page);
+  await page.goto(`/app/trade/${SOL}`);
+  await connect(page);
+  const { vibedTrading } = await (await page.request.get("/api/session")).json();
+  test.skip(!vibedTrading, "This site has no Vibed terminal key.");
+  const quoted = () => page.waitForResponse(r => r.url().endsWith("/api/quote") && r.ok()).then(r => r.json());
+  await page.getByLabel("Amount to spend").fill("25");
+  const purchase = quoted();
+  await page.getByRole("button", { name: "Get live quote" }).click();
+  expect((await purchase).provider).toBe("vibed");
+  await expect(page.getByTestId("quote")).toContainText("Tare and Vibed fee");
+  await page.locator(".order-panel").getByRole("button", { name: "Sell", exact: true }).click();
+  await page.getByLabel("Amount to sell").fill("0.1");
+  const sale = quoted();
+  await page.getByRole("button", { name: "Get live quote" }).click();
+  expect((await sale).provider).toBe("vibed");
+});
+
 test("public wallet scan reads Solana balances", async ({ page }) => {
   await page.goto("/app/wallet");
   await page.getByLabel("Solana wallet address").fill("invalid");

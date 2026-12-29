@@ -51,7 +51,7 @@ Tare provides estimates in US dollars, not tax advice. Check your records with a
 
 The tax review, wallet scans, and tax records are free.
 
-On mainnet swaps through Jupiter, Tare charges **0.5%**, in USDC. The fee is shown in the quote, already included in the amounts you see, and only paid if the swap succeeds. You also pay Solana's network fee. Virtual cards have separate issuing and top-up fees, shown before you pay.
+On mainnet, Tare trades through [Vibed's terminal](https://vibed.cards) first, which charges **0.2%**. If Vibed has no quote, or you're trading outside its $1 to $10,000 purchase range, the swap goes through Jupiter and Tare charges **0.5%**. Fees are in USDC. The fee is shown in the quote, already included in the amounts you see, and only paid if the swap succeeds. You also pay Solana's network fee. Virtual cards have separate issuing and top-up fees, shown before you pay.
 
 > **Status:** Mainnet trading, reserve transfers, and virtual cards are live and use real funds. On devnet, everything uses test funds, including test cards.
 
@@ -129,7 +129,7 @@ Tare is a [Next.js](https://nextjs.org) app with a SQLite database.
 | `src/components/` | The interface |
 | `tests/` | Unit and browser tests |
 
-Mainnet swaps use [Jupiter](https://jup.ag). Market data comes from Jupiter, DexScreener, GeckoTerminal, CoinGecko, and DefiLlama. Devnet trades use Tare's own test tokens at live market prices. Tare doesn't need a custom smart contract.
+Mainnet swaps use Vibed's trading terminal, then [Jupiter](https://jup.ag). Market data comes from Jupiter, DexScreener, GeckoTerminal, CoinGecko, and DefiLlama. Devnet trades use Tare's own test tokens at live market prices. Tare doesn't need a custom smart contract.
 
 ## Deploy and operate
 
