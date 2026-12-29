@@ -1,0 +1,229 @@
+"use client";
+
+/* eslint-disable @next/next/no-img-element, @typescript-eslint/no-explicit-any */
+import { useState } from "react";
+
+import { RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { useSyncExternalStore } from "react";
+const subscribeLocation = () => () => {};
+import { reservePlan, type ReserveData } from "@/lib/reserve-plan";
+import { api, money } from "@/lib/format";
+import { STABLES, USDC } from "@/lib/types";
+import { errorMessage } from "@/lib/wallets";
+import { useSession } from "./session";
+import { ErrorBox, Loading, Modal, PageHead, Row, safeUrl, useResource } from "./ui";
+
+type Any = any;
+interface Card {
+  id: string; status: string; type: string | null; last4: string | null; balance: number | null;
+  frozen: boolean; activationPending: boolean; stale: boolean;
+}
+interface Pricing {
+  card_issue_usd: number; topup_fee_percent: number; topup_fixed_fee_usd: number; topup_min_usd: number;
+  online_card: { card_issue_usd: number; topup_fee_percent: number; topup_fixed_fee_usd: number; topup_min_usd: number };
+}
+
+function Details({ data }: { data: Any }) {
+  if (data == null) return null;
+  if (typeof data !== "object") return <>{String(data)}</>;
+  if (Array.isArray(data)) return data.length ? <div className="stack">{data.map((d, i) => <div className="detail-item" key={i}><Details data={d} /></div>)}</div> :
+    <p className="muted">No entries yet.</p>;
+  return <dl className="rows">{Object.entries(data).filter(([, v]) => v != null).map(([k, v]) => {
+    const url = safeUrl(v);
+    return <Row key={k} label={k.replaceAll("_", " ").replace(/^./, c => c.toUpperCase())}>
+      {url ? <a href={url} target="_blank" rel="noreferrer">Open secure link</a> :
+        typeof v === "object" ? <Details data={v} /> : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v)}
+    </Row>;
+  })}</dl>;
+}
+
+export function Cards() {
+  const { wallet, session, openConnect, portfolio, ledger, network, setNetwork } = useSession();
+  const prices = useResource<Pricing>("cards/pricing");
+  const cards = useResource<{ configured: boolean; cards: Card[]; payments: Any[]; notifications?: { id: string; message: string; created: number }[] }>(
+    wallet && session?.cardsAvailable ? `cards?wallet=${wallet}` : null, 30000);
+  const [type, setType] = useState<"online" | "standard">("online");
+  const [target, setTarget] = useState("");
+  const [value, setValue] = useState("10");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [review, setReview] = useState(false);
+  const [requestId, setRequestId] = useState("");
+  const [detail, setDetail] = useState<{ title: string; data: Any; qr?: string } | null>(null);
+
+  const fromSale = useSyncExternalStore(subscribeLocation, () => new URLSearchParams(window.location.search).has("amount"), () => false);
+  const [targetTouched, setTargetTouched] = useState(false);
+  const existingCard = fromSale && !targetTouched ? cards.data?.cards.find(c => !c.frozen) : undefined;
+  const selected = existingCard ?? cards.data?.cards.find(c => c.id === target);
+  const effectiveType = selected ? (selected.type === "online" ? "online" : "standard") : type;
+  const p = prices.data;
+  const fee = p ? (effectiveType === "online" ? p.online_card : p) : null;
+  const issue = p && !selected ? (effectiveType === "online" ? p.online_card.card_issue_usd : p.card_issue_usd) : 0;
+  const n = Number(value);
+  const minimum = fee ? (!selected && effectiveType === "standard" ? 10 : fee.topup_min_usd) : 0;
+  const total = fee && Number.isFinite(n) ? n + issue + n * fee.topup_fee_percent / 100 + fee.topup_fixed_fee_usd : null;
+  const stable = portfolio.data?.holdings.filter(h => network === "devnet" ? h.token?.referenceMint === USDC : STABLES.has(h.mint)).reduce((s, h) => s + (h.value ?? 0), 0) ?? 0;
+  const reserves = useResource<ReserveData>(wallet ? `reserves?cluster=${network}&wallet=${wallet}` : null);
+  const plan = reservePlan(ledger.data, reserves.data);
+  const reserve = plan?.remaining ?? null;
+  const spendable = reserve != null && portfolio.data ? Math.max(0, stable - reserve) : null;
+  const wrongNetwork = Boolean(session?.cardsAvailable && (network === "devnet" ? !session.cardsSandbox : session.cardsSandbox));
+  const enabled = Boolean(session?.cardsAvailable && !wrongNetwork && (session.cardsSandbox || session.tradingEnabled));
+
+  async function action(card: Card, name: string) {
+    setBusy(true); setError(null);
+    try {
+      const data = await api<Any>("cards/action", { id: card.id, action: name });
+      if (name === "freeze" || name === "unfreeze") { cards.reload(); return; }
+      const c = data.card ?? data;
+      let shown = data;
+      if (name === "reveal") {
+        shown = Object.fromEntries(["number", "expiry", "cvv", "name", "billing_address", "details_url"]
+          .filter(k => c[k] != null).map(k => [k, c[k]]));
+      }
+      let qr: string | undefined;
+      if (name === "wallet" && safeUrl(data.wallet_link)) {
+        const QRCode = await import("qrcode");
+        qr = await QRCode.toDataURL(data.wallet_link, { width: 280, margin: 2 });
+      }
+      const titles: Record<string, string> = {
+        reveal: "Virtual card details", transactions: "Virtual card transactions",
+        codes: "Verification codes", wallet: "Add to Apple Pay or Google Pay",
+      };
+      setDetail({ title: titles[name] || "Virtual card", data: shown, qr });
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+
+  async function create() {
+    setBusy(true); setError(null);
+    try {
+      await api("cards/payment", {
+        type: selected ? "topup" : "card", ...(selected ? { cardId: selected.id } : {}),
+        cardType: effectiveType, amount: n, requestId,
+        ...(!selected && phone ? { phone } : {}), ...(!selected && email ? { email } : {}),
+      });
+      setReview(false); cards.reload();
+    } catch (e) { setError(errorMessage(e)); setReview(false); cards.reload(); }
+    finally { setBusy(false); }
+  }
+
+  return <>
+    <PageHead title="Virtual card" description="Fund a prepaid virtual card with USDC while keeping track of your tax reserve.">
+      {cards.data && <button className="btn secondary" onClick={cards.reload}><RefreshCw size={16} />Refresh</button>}
+    </PageHead>
+    {session && !session.cardsAvailable && <div className="notice">Virtual card issuance is not available in this environment yet. Current pricing is shown below.</div>}
+    {session?.cardsSandbox && <div className="notice"><div>Vibed sandbox is active. These virtual cards use test funds.
+      {network === "mainnet" && <> <button type="button" className="text-button" onClick={() => setNetwork("devnet")}>Switch to devnet</button></>}</div></div>}
+    {wrongNetwork && network === "devnet" && <div className="notice">Switch to mainnet to use live virtual cards.</div>}
+    {session?.cardsAvailable && !enabled && <div className="notice">Live virtual card purchases are disabled until Tare goes live.</div>}
+    <ErrorBox error={error || cards.error} />
+    {cards.loading && <Loading text="Loading your virtual cards…" />}
+    {Boolean(cards.data?.cards.length) && <div className="cards-grid">{cards.data!.cards.map(c => <section className="panel" key={c.id}>
+      <div className="bankcard"><div className="between"><strong className="wordmark">tare</strong><span>Virtual card</span></div>
+        <div><span>Available balance</span><div className="card-balance">{c.balance == null ? "—" : money(Number(c.balance))}</div></div>
+        <div className="between"><span>{c.last4 ? `Ending in ${c.last4}` : "Activation pending"}</span><span>{c.frozen ? "Frozen" : c.status}</span></div>
+      </div>
+      {c.stale && <p className="muted small">The card provider returned a previously recorded balance.</p>}
+      <div className="actions card-actions">
+        <button className="btn" disabled={busy || c.frozen || !enabled} onClick={() => { setTargetTouched(true); setTarget(c.id); document.getElementById("card-funding")?.scrollIntoView({ behavior: "smooth" }); }}>Add money</button>
+        <button className="btn secondary" disabled={busy || c.activationPending} onClick={() => void action(c, "reveal")}>Show details</button>
+        <button className="btn secondary" disabled={busy} onClick={() => void action(c, c.frozen ? "unfreeze" : "freeze")}>{c.frozen ? "Unfreeze" : "Freeze"}</button>
+        <button className="btn secondary" disabled={busy} onClick={() => void action(c, "transactions")}>Transactions</button>
+        <button className="btn secondary" disabled={busy || c.activationPending} onClick={() => void action(c, "codes")}>Verification codes</button>
+        {c.type === "standard" && <button className="btn secondary" disabled={busy || c.activationPending} onClick={() => void action(c, "wallet")}>Add to mobile wallet</button>}
+      </div>
+    </section>)}</div>}
+
+    <div className="two-col" id="card-funding">
+      <section className="panel">
+        <h2>{selected ? "Add money to your virtual card" : "Get a virtual card"}</h2>
+        <form className="stack" onSubmit={e => {
+          e.preventDefault(); setError(null);
+          if (!wallet) { openConnect(); return; }
+          if (!Number.isFinite(n) || n < minimum) { setError(`Enter at least $${minimum}.`); return; }
+          setRequestId(crypto.randomUUID()); setReview(true);
+        }}>
+          {Boolean(cards.data?.cards.length) && <label className="field">Fund
+            <select value={selected?.id ?? target} onChange={e => { setTargetTouched(true); setTarget(e.target.value); }}><option value="">New virtual card</option>
+              {cards.data!.cards.map(c => <option key={c.id} value={c.id}>Virtual card {c.last4 ? `ending in ${c.last4}` : c.id}</option>)}</select>
+          </label>}
+          {!selected && <label className="field">Virtual card type
+            <select value={type} onChange={e => setType(e.target.value as "online" | "standard")}>
+              <option value="online">Online shopping</option><option value="standard">Standard — Apple Pay and Google Pay</option>
+            </select>
+          </label>}
+          <label className="field">Amount to load (USD)
+            <input type="number" required min={minimum} max={10000} step="0.01" value={value} onChange={e => setValue(e.target.value)} />
+          </label>
+          {!selected && type === "standard" && <label className="field">Mobile number
+            <input type="tel" required placeholder="+14155550123" pattern="\+[1-9][0-9]{6,14}" value={phone} onChange={e => setPhone(e.target.value)} /></label>}
+          {!selected && <label className="field">Email (optional)<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
+          <ErrorBox error={prices.error} retry={prices.reload} />
+          {fee && <dl className="rows">
+            {!selected && <Row label="One-time issuance fee">{money(issue)}</Row>}
+            <Row label="Top-up fee">{fee.topup_fee_percent}%{fee.topup_fixed_fee_usd ? ` + ${money(fee.topup_fixed_fee_usd)}` : ""}</Row>
+            <Row label="Estimated total" total>{money(total)}</Row>
+          </dl>}
+          {wallet && reserve != null && reserve > 0 && total != null && stable - total < reserve &&
+            <div className="notice">This payment would use money you still need to set aside for taxes. You still need to reserve {money(reserve)}.</div>}
+          {wallet && plan && !reserves.data && <div className="notice">Your tax reserve could not be loaded yet. Check your tax reserve before funding the card.</div>}
+          <button className="btn full" disabled={busy || !enabled || !p}>{wallet ? "Review payment" : "Connect wallet"}</button>
+          {!wallet && !enabled && <button type="button" className="btn secondary full" onClick={openConnect}>Connect wallet</button>}
+          <p className="muted small">Vibed issues the virtual card and provides the final USDC payment amount at checkout.</p>
+        </form>
+      </section>
+      <section className="panel">
+        <h2>Keep your tax reserve separate</h2>
+        <p className="muted">Tare estimates how much to set aside from your recorded gains. You decide how much to spend and how much to keep.</p>
+          {fromSale && <div className="notice">You can fund your virtual card with the proceeds remaining after setting aside taxes.</div>}
+          <dl className="rows">
+            <Row label={network === "devnet" ? "Test dollars (tUSD) in your wallet" : "USDC and USDT in your wallet"}>{wallet && portfolio.data ? money(stable) : "—"}</Row>
+            <Row label="Unpaid estimated taxes">{money(plan?.unpaid)}</Row>
+            <Row label="Already in your tax reserve">{money(plan?.reserved)}</Row>
+            <Row label="Still to set aside">{money(reserve)}</Row>
+            <Row label="Available to spend" total>{money(spendable)}</Row>
+          </dl>
+          {wallet && <Link className="text-link" href="/app/reserves">Manage tax reserve</Link>}
+          <ErrorBox error={reserves.error} retry={reserves.reload} />
+        <p className="muted small">Virtual cards are prepaid. Funds loaded onto a virtual card cannot currently be withdrawn back to your wallet through Tare.</p>
+      </section>
+    </div>
+
+    {Boolean(cards.data?.payments.length) && <section className="panel">
+      <h2>Virtual card payments</h2>
+      <div className="table-wrap"><table><thead><tr><th>Date</th><th>Loaded amount</th><th>Payment</th><th>Status</th><th className="right">Action</th></tr></thead>
+        <tbody>{cards.data!.payments.map(payment => <tr key={payment.requestId}>
+          <td>{new Date(payment.created).toLocaleDateString("en-GB")}</td><td>{money(Number(payment.amount_usd))}</td>
+          <td>{payment.pay_amount != null ? `${payment.pay_amount} USDC` : "—"}</td><td>{payment.status}</td>
+          <td className="right"><div className="actions end">
+            {payment.status === "waiting" && safeUrl(payment.checkout_url) && <a className="btn small-btn" href={safeUrl(payment.checkout_url)} target="_blank" rel="noreferrer">Pay with USDC</a>}
+            {payment.status === "waiting" && session?.cardsSandbox && <button className="btn secondary small-btn" disabled={busy} onClick={async () => {
+              setBusy(true); setError(null);
+              try { await api("cards/sandbox-pay", { id: payment.requestId }); cards.reload(); }
+              catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+            }}>Complete sandbox payment</button>}
+          </div></td>
+        </tr>)}</tbody>
+      </table></div>
+    </section>}
+
+    {Boolean(cards.data?.notifications?.length) && <section className="panel">
+      <h2>Virtual card updates</h2>
+      <dl className="rows">{cards.data!.notifications!.map(n =>
+        <Row key={n.id} label={new Date(n.created).toLocaleString("en-GB")}>{n.message}</Row>)}</dl>
+    </section>}
+
+    {review && <Modal title="Review virtual card payment" onClose={() => { if (!busy) setReview(false); }}>
+      <dl className="rows"><Row label="Amount loaded">{money(n)}</Row><Row label="Estimated total">{money(total)}</Row></dl>
+      <p className="muted">Creating this payment gives you a checkout link. You pay only after approving the USDC payment.</p>
+      <button className="btn full" disabled={busy} onClick={() => void create()}>{busy ? "Creating payment…" : "Create payment"}</button>
+    </Modal>}
+    {detail && <Modal title={detail.title} onClose={() => setDetail(null)}>
+      {detail.qr && <img className="qr" src={detail.qr} alt="Scan to add your virtual card to your mobile wallet" />}
+      <Details data={detail.data} />
+    </Modal>}
+  </>;
+}
