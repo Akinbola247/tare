@@ -96,7 +96,7 @@ test("public 2026 wallet review works without signing in", async ({ page }) => {
   await expect(results).toContainText("$12.34");
 
   await review.getByLabel("Country for tax estimates").selectOption("AE");
-  await expect(results.locator(".dark-stat strong")).toHaveText("$0.00");
+  await expect(results.locator(".stat").filter({ hasText: "Estimated tax" }).locator("strong")).toHaveText("$0.00");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   await review.screenshot({ path: `test-results/screens/${test.info().project.name}-tax-review.png` });
   await results.getByRole("button", { name: "Clear review" }).click();
