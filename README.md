@@ -1,106 +1,133 @@
 # Tare
 
-Tare is a non-custodial Solana trading application that shows fees, cost basis, and estimated taxes. Users approve every transaction in their own wallet. Tare does not deduct taxes automatically.
+**Know what stays yours.** Tare is a Solana trading app that shows what you'll keep after fees and estimated taxes, before you sell.
 
-Production: https://tare-solana.fly.dev
+[Open Tare](https://tare-solana.fly.dev) · [Get a free 2026 tax review](https://tare-solana.fly.dev/#tax-review)
 
-Staging: https://tare-solana-staging.fly.dev
+## Why Tare
 
-## Features
+Swapping one token for another is usually a taxable event, but most trading apps only show the price. Traders often find out what they owe months later, after they've spent the money.
 
-- Live Solana markets across major assets, trending and new tokens, memecoins, stablecoins, DeFi, liquid staking, tokenized stocks, and real-world assets.
-- Token search, historical charts, recent trades, and liquidity pools.
-- Live Jupiter quotes and optional Vibed trading.
-- Public wallet scanning, signed wallet authentication, and persistent watchlists.
-- Free public mainnet wallet tax review on the landing page, without signing in, including CSV export.
-- Country tax profiles, including US FIFO with separate short-term and long-term gains, plus a custom rate.
-- Imported transaction history, average or FIFO cost basis, transfer labels, and CSV export.
-- Optional tax reserve transfers to a separate wallet, with remaining amounts tracked across tax years.
-- Post-sale steps to reserve money for taxes and optionally fund a virtual card with the remaining amount.
-- Vibed virtual cards and customer-paid top-ups.
+Tare puts the whole result in front of you when it matters: what the tokens cost you, what the trade costs, how much tax to set aside, and what's left to spend.
 
-Market data comes from Jupiter, DexScreener, GeckoTerminal, CoinGecko, and DefiLlama. No sample market or wallet data is used.
+## What you can do
 
-## Local development
+**Review a wallet for free.** Paste any Solana address to see its realized gains, losses, and estimated taxes for 2026. Fix anything Tare couldn't identify, then download a CSV for your accountant. You don't need an account or a wallet connection.
 
-Use Node.js 22.13 or later.
+**See your real profit before you sell.** Every sale quote shows your proceeds, original cost, gain or loss, suggested tax reserve, and what you keep.
+
+**Trade across Solana.** Browse major assets, memecoins, stablecoins, DeFi, liquid staking, tokenized stocks, and real-world assets, with charts, recent trades, and liquidity.
+
+**Set tax money aside.** After a sale, Tare suggests how much to move to a separate wallet you control. It keeps track of what you've reserved and paid across tax years.
+
+**Spend what's left.** Optionally load a virtual card, issued by [Vibed](https://vibed.cards), and see whether the payment would use money you still need for taxes.
+
+**Practice first.** Switch to devnet for 1,000 test dollars and try the full flow. Tare pays the devnet fees.
+
+## You stay in control
+
+- Tare never holds your funds or your keys. You approve every transaction in your own wallet.
+- Tax is never deducted automatically. A reserve is a suggestion, and moving it is your choice.
+- Mainnet swaps are simulated before you sign, so trades that would fail are caught before they cost you a network fee.
+- Your tax records are yours to export or delete at any time.
+
+## Supported tax profiles
+
+| Country | Cost basis | Holding period |
+|---|---|---|
+| United States | FIFO | Separate short-term and long-term rates |
+| Germany | FIFO | Gains on assets held over a year are excluded |
+| Australia | FIFO | Discount for assets held at least a year |
+| India | FIFO | Not applicable |
+| United Kingdom, Canada | Average cost | Not applicable |
+| Nigeria, United Arab Emirates | FIFO or average cost | Not applicable |
+| Anywhere else | FIFO or average cost | One custom rate |
+
+Tare provides estimates in US dollars, not tax advice. Check your records with a tax professional before filing.
+
+## What it costs
+
+The tax review, wallet scans, and tax records are free.
+
+On mainnet swaps through Jupiter, Tare charges **0.5%**, in USDC. The fee is shown in the quote, already included in the amounts you see, and only paid if the swap succeeds. You also pay Solana's network fee. Virtual cards have separate issuing and top-up fees, shown before you pay.
+
+> **Status:** Mainnet trading, mainnet reserve transfers, and live virtual cards are not switched on yet. Live prices, quotes, wallet reviews, and the full devnet experience are available now.
+
+---
+
+## Run it yourself
+
+You need [Node.js](https://nodejs.org) 22.13 or later. No API keys are required.
 
 ```sh
+git clone https://github.com/Akinbola247/tare.git
+cd tare
 npm ci
 cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. Tare creates its database in `data/` the first time it runs.
 
-## Tests
+Without any keys you get live markets, quotes, wallet reviews, and tax records. These features need more setup:
+
+| Feature | What to add to `.env.local` |
+|---|---|
+| Devnet trading | Nothing. Tare creates a devnet wallet at `data/devnet-treasury.json`. If automatic funding fails, send it devnet SOL from the [Solana faucet](https://faucet.solana.com). |
+| Test virtual cards | `VIBED_API_KEY`, using a `vbd_test_` key from [Vibed](https://vibed.cards/developers) |
+| More market requests | `JUPITER_API_KEY` from [Jupiter](https://developers.jup.ag/portal) |
+
+To run the production build instead:
+
+```sh
+npm run build
+npm start
+```
+
+Or with Docker:
+
+```sh
+docker build -t tare .
+docker run --rm -p 3000:3000 -e APP_URL=http://localhost:3000 -v tare-data:/data tare
+```
+
+### Tests
 
 ```sh
 npm run typecheck
 npm run lint
 npm test
-npx playwright install chrome
+```
+
+Browser tests need Google Chrome, and use live market data and Solana devnet:
+
+```sh
+npx playwright install chrome   # skip this if Chrome is installed
 npm run test:e2e
 ```
 
-Run browser tests against a deployment with:
+The card test is skipped without a Vibed test key, and devnet tests need a funded devnet wallet. To test a deployed site, set `BASE_URL`.
+
+To simulate real mainnet swaps, including the fee, without signing or sending anything:
 
 ```sh
-BASE_URL=https://tare-solana-staging.fly.dev npm run test:e2e
+FEE_WALLET=<your wallet address> npm run check:mainnet
 ```
 
-The browser tests use live public data and a newly generated wallet for authentication.
+### How it's built
 
-## Deployment
+Tare is a [Next.js](https://nextjs.org) app with a SQLite database.
 
-The staging application runs on Fly.io with a persistent SQLite volume. Use a single machine because SQLite and quote storage are local to that machine.
+| Path | Contents |
+|---|---|
+| `src/lib/accounting.ts`, `src/lib/tax.ts` | Cost basis and country tax rules |
+| `src/lib/swap.ts` | Mainnet swap transactions and Tare's fee |
+| `src/lib/server/` | Solana history, market data, trading, reserves, and cards |
+| `src/components/` | The interface |
+| `tests/` | Unit and browser tests |
 
-```sh
-fly deploy --ha=false                               # staging
-fly deploy --ha=false --config fly.production.toml  # production
-```
+Mainnet swaps use [Jupiter](https://jup.ag). Market data comes from Jupiter, DexScreener, GeckoTerminal, CoinGecko, and DefiLlama. Devnet trades use Tare's own test tokens at live market prices. Tare doesn't need a custom smart contract.
 
-Production is a separate application with its own database and secrets. Its mainnet transactions are also disabled until the steps in "Preparing for mainnet" are complete.
+## Deploy and operate
 
-Configure optional integrations as Fly secrets:
-
-```sh
-fly secrets set VIBED_API_KEY=vbd_test_... --app tare-solana-staging
-fly secrets set VIBED_TERMINAL_KEY=... --app tare-solana-staging
-```
-
-Create Vibed credentials at https://vibed.cards/developers. The webhook endpoint is `/api/webhooks/vibed`.
-
-`ENABLE_MAINNET_TRADING` is `false` for staging. This disables mainnet trades, mainnet reserve transfers, and live virtual card purchases while keeping live market data and quotes available.
-
-Tare uses existing Solana programs and does not require a custom smart contract.
-
-## Devnet and mainnet
-
-Use the Devnet / Mainnet switch in the top bar to change networks. Staging opens on devnet by default. The choice is saved in the browser.
-
-On devnet, signed-in users can receive 1,000 Tare test dollars (tUSD), buy and sell devnet SPL tokens, review separate tax records, and transfer test dollars to a reserve wallet. Devnet prices follow live market prices, with optional price scenarios for testing gains and losses. Tare sponsors devnet transaction fees. These test tokens have no monetary value.
-
-Devnet trades use Tare's own test tokens and the standard Solana token program. Mainnet trades use Jupiter or Vibed. Switching to mainnet does not enable mainnet transactions while `ENABLE_MAINNET_TRADING=false`.
-
-Set `DEVNET_TREASURY_KEY` to a base64-encoded Solana keypair used only on devnet, and fund its public address with devnet SOL. If unset, Tare creates a devnet key beside its SQLite database. Never reuse this key for mainnet funds.
-
-## Operations
-
-The deployment keeps one machine running. Fly takes daily snapshots of the persistent volume and retains them for seven days. Tare also creates a verified SQLite backup every six hours in the `backups` directory beside its database and retains local backups for seven days.
-
-`/api/health` checks that the application and database respond. `/api/status` reports backup status, storage, recent server errors, and devnet funding.
-
-To restore a local backup, stop the application, move the existing database and its `-wal` and `-shm` files aside, copy the chosen backup to the database path, ensure the application user owns it, and restart the application.
-
-### Usage totals
-
-Run `npm run usage` for production or `npm run usage:staging` for staging to see daily totals: wallet reviews started, returned to on a later day, completed, and exported, plus record exports and confirmed reserve transfers. Tare stores only counts, with no wallet addresses or IP addresses. Browser tests are left out.
-
-### Preparing for mainnet
-
-1. Create a Vibed terminal with a payout wallet that has an active mainnet USDC account, and configure `VIBED_TERMINAL_KEY`.
-2. Set the webhook URL to `https://<your-domain>/api/webhooks/vibed` in the Vibed dashboard and configure `VIBED_WEBHOOK_SECRET`.
-3. Configure dedicated Solana RPC endpoints and a Jupiter API key.
-4. After approving the launch, configure a live Vibed card key and set `ENABLE_MAINNET_TRADING=true`.
-5. Verify a small mainnet purchase, sale, reserve transfer, and virtual card payment.
+See [docs/operations.md](docs/operations.md) for deployment, going live on mainnet, backups, and usage totals.
