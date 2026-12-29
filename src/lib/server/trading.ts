@@ -65,6 +65,9 @@ export async function vibed<T>(path: string, options: { method?: string; body?: 
   });
 }
 
+// Vibed sets its minimum again when it builds the trade, usually within 0.05% of the quote. Showing a slightly
+// lower minimum lets those trades through while still guaranteeing what the user was shown.
+const VIBED_PRICE_ROOM_BPS = 50n;
 const QUOTE_ONLY_WALLET = "11111111111111111111111111111112";
 
 async function jupiterBuild(inputMint: string, outputMint: string, amount: bigint, slippageBps: number, taker: string, exclude: string[] = []) {
@@ -177,7 +180,7 @@ export async function createQuote(request: z.infer<typeof quoteSchema>, wallet: 
     raw = result.quote;
     if (!raw?.amountOut || !raw?.minAmountOut) throw new HttpError(502, "Vibed returned an incomplete quote.");
     outAmount = String(raw.amountOut);
-    minAmountOut = String(raw.minAmountOut);
+    minAmountOut = String(BigInt(raw.minAmountOut) * (10000n - VIBED_PRICE_ROOM_BPS) / 10000n);
     route = Array.isArray(raw.route) ? raw.route.map(String) : [];
   } else {
     fee = tradingFee();
@@ -212,7 +215,7 @@ export async function createQuote(request: z.infer<typeof quoteSchema>, wallet: 
     inputUsd: request.side === "buy" ? input : input * token.price,
     outputUsd: request.side === "sell" ? output : output * token.price,
     priceImpact,
-    networkFeeUsd: sol.price == null ? null : sol.price * ((request.provider === "jupiter" ? 0.000105 : 0.000005) +
+    networkFeeUsd: sol.price == null ? null : sol.price * ((request.provider === "jupiter" ? 0.000105 : 0.000017) +
       (opensFeeAccount ? TOKEN_ACCOUNT_RENT_SOL : 0)),
     ...(fee && feeAmount > 0n ? { tareFeeUsd: fromRaw(String(feeAmount), 6), tareFeeBps: fee.bps } : {}),
     ...(request.provider === "vibed" && raw.feeOut != null ? { tareFeeUsd: fromRaw(String(raw.feeOut), 6) } : {}),
@@ -258,9 +261,9 @@ export async function buildTrade(id: string, wallet: string) {
     tx = result.transaction;
     fingerprint = result.fingerprint;
     if (!tx || !fingerprint) throw new HttpError(502, "Vibed could not build this transaction.");
-    // Vibed's documented reply only promises the expected amount, so use that if the minimum is missing.
-    const minimum = result.quote?.minAmountOut ?? result.quote?.amountOut;
-    if (!minimum || BigInt(minimum) < BigInt(q.minAmountOut)) {
+    const minimum = result.quote?.minAmountOut;
+    if (!minimum) throw new HttpError(502, "Vibed could not build this transaction.");
+    if (BigInt(minimum) < BigInt(q.minAmountOut)) {
       throw new HttpError(409, "The price changed. Get a new quote before signing.");
     }
   } else {

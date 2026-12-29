@@ -53,8 +53,9 @@ test("a Vibed trade is quoted with its fee, checked, signed, and submitted", asy
   assert.equal(q.output, 0.4);
   assert.equal(q.tareFeeUsd, 0.125);
   assert.deepEqual(q.route, ["Raydium"]);
-  // Vibed's documented reply has no minimum.
-  buildQuote = { amountOut: "399000000" };
+  // The price slipped a little while the user was reading, but not below the minimum they saw.
+  assert.equal(q.minAmountOut, "394020000");
+  buildQuote = { amountOut: "399000000", minAmountOut: "395000000" };
   const built = await buildTrade(q.id, wallet);
   const signed = VersionedTransaction.deserialize(Buffer.from(built.transaction, "base64"));
   signed.sign([owner]);
@@ -65,8 +66,10 @@ test("a Vibed trade is quoted with its fee, checked, signed, and submitted", asy
 });
 
 test("a Vibed trade that got worse or would fail never reaches the wallet", async () => {
-  buildQuote = { amountOut: "399000000", minAmountOut: "395000000" };
+  buildQuote = { amountOut: "398000000", minAmountOut: "394019999" };
   await assert.rejects(buildTrade((await quote()).id, wallet), /price changed/);
+  buildQuote = { amountOut: "400000000" };
+  await assert.rejects(buildTrade((await quote()).id, wallet), /could not build/);
   buildQuote = { amountOut: "400000000", minAmountOut: "396000000" };
   simulationError = { InstructionError: [0, { Custom: 1 }] };
   await assert.rejects(buildTrade((await quote()).id, wallet), /price changed/);
