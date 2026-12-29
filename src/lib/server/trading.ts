@@ -207,7 +207,9 @@ export async function buildTrade(id: string, wallet: string) {
     if (q.wallet !== wallet) {
       // The quote was made before a wallet was connected. Rebuild the same swap for this wallet.
       const saleFee = q.side === "sell" ? stored.feeAmount : 0n;
-      build = await jupiterBuild(q.inputMint, q.outputMint, BigInt(build.inAmount), q.slippageBps, wallet);
+      // A slightly tighter limit absorbs small price moves while keeping the minimum shown in the quote.
+      const slippage = q.slippageBps - Math.min(25, Math.ceil(q.slippageBps / 2));
+      build = await jupiterBuild(q.inputMint, q.outputMint, BigInt(build.inAmount), slippage, wallet);
       if (BigInt(build.otherAmountThreshold) - saleFee < BigInt(q.minAmountOut)) {
         throw new HttpError(409, "The price changed. Get a new quote before signing.");
       }
