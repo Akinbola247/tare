@@ -144,6 +144,7 @@ export interface Quote {
   priceImpact: number | null;
   networkFeeUsd: number | null;
   tareFeeUsd?: number;
+  /** Missing for Vibed trades, whose fee covers both Tare and Vibed. */
   tareFeeBps?: number;
   /** One-time cost, included in networkFeeUsd, when this trade opens Tare's fee account. */
   accountSetupUsd?: number;

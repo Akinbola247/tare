@@ -25,6 +25,8 @@ function fractionRaw(raw: string, fraction: number): string {
   return (BigInt(raw) * BigInt(Math.round(fraction * 10000)) / 10000n).toString();
 }
 
+const feeLabel = (quote: Quote) => quote.tareFeeBps == null ? "Tare and Vibed fee, included" : `Tare fee (${quote.tareFeeBps / 100}%, included)`;
+
 export function Trade({ mint }: { mint: string }) {
   const router = useRouter();
   const { wallet, portfolio, ledger, session, openConnect, signTransaction, refresh, network, setNetwork, setNetworkLocked } = useSession();
@@ -41,7 +43,7 @@ export function Trade({ mint }: { mint: string }) {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [value, setValue] = useState("");
   const [slippage, setSlippage] = useState(100);
-  const [provider, setProvider] = useState<"jupiter" | "vibed">("jupiter");
+  const [provider, setProvider] = useState<"auto" | "jupiter" | "vibed">("auto");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,6 +73,10 @@ export function Trade({ mint }: { mint: string }) {
     manualRate !== "" && Number(manualRate) >= 0 && Number(manualRate) <= 100 ? Number(manualRate) : null;
   const year = String(new Date().getUTCFullYear());
   const annualGain = ledger.data?.years[year]?.gain ?? 0;
+
+  // Vibed needs a connected wallet, and purchases between $1 and $10,000.
+  const vibedFits = Boolean(session?.vibedTrading && wallet && !devnet) && (side === "sell" || (Number(value) >= 1 && Number(value) <= 10000));
+  const usesVibed = provider === "vibed" || (provider === "auto" && vibedFits);
 
   const available = side === "buy" ? usdc : holding;
   const expired = quote ? Math.max(now, 0) >= quote.expiresAt : false;
@@ -109,7 +115,10 @@ export function Trade({ mint }: { mint: string }) {
   async function getQuote() {
     setBusy(true); setError(null); setResult(null);
     try {
-      const q = await api<Quote>("quote", { mint, side, amount: value, slippageBps: slippage, provider, ...(devnet ? { scenario } : {}) });
+      const request = (from: "jupiter" | "vibed") =>
+        api<Quote>("quote", { mint, side, amount: value, slippageBps: slippage, provider: from, ...(devnet ? { scenario } : {}) });
+      const q = !usesVibed ? await request("jupiter") : provider === "vibed" ? await request("vibed") :
+        await request("vibed").catch(() => request("jupiter"));
       setQuote(q); setNow(Date.now());
     } catch (e) { setQuote(null); setError(errorMessage(e)); }
     finally { setBusy(false); }
@@ -283,12 +292,13 @@ export function Trade({ mint }: { mint: string }) {
                 </label>}
             <details className="order-settings"><summary>Order settings</summary>
               <div className="stack">
-                {!devnet && <><label className="field">Trading provider<select value={provider} disabled={busy} onChange={e => { setProvider(e.target.value as "jupiter" | "vibed"); reset(); }}>
-                  <option value="jupiter">Jupiter</option>
+                {!devnet && <><label className="field">Trading provider<select value={provider} disabled={busy} onChange={e => { setProvider(e.target.value as "auto" | "jupiter" | "vibed"); reset(); }}>
+                  <option value="auto">{session?.vibedTrading ? "Automatic: Vibed, then Jupiter" : "Automatic"}</option>
                   {session?.vibedTrading && <option value="vibed">Vibed</option>}
+                  <option value="jupiter">Jupiter</option>
                 </select></label>
                 </>}
-                {(devnet || provider === "jupiter") && <label className="field">Maximum slippage<select value={slippage} disabled={busy} onChange={e => { setSlippage(Number(e.target.value)); reset(); }}>
+                {(devnet || !usesVibed) && <label className="field">Maximum slippage<select value={slippage} disabled={busy} onChange={e => { setSlippage(Number(e.target.value)); reset(); }}>
                   {[10, 50, 100, 200, 300, 500].map(n => <option key={n} value={n}>{n / 100}%</option>)}
                 </select></label>}
               </div>
@@ -318,7 +328,7 @@ export function Trade({ mint }: { mint: string }) {
               <Row label="You receive">{amount(quote.output)} {outputSymbol}</Row>
               <Row label="Minimum received">{amount(quote.minimumOutput)} {outputSymbol}</Row>
               <Row label="Estimated network fee">{devnet ? `Sponsored by Tare when available` : money(quote.networkFeeUsd)}</Row>
-              {quote.tareFeeUsd != null && <Row label={`Tare fee (${(quote.tareFeeBps ?? 0) / 100}%, included)`}>{money(quote.tareFeeUsd)}</Row>}
+              {quote.tareFeeUsd != null && <Row label={feeLabel(quote)}>{money(quote.tareFeeUsd)}</Row>}
               {quote.accountSetupUsd != null && <Row label="Includes one-time account setup">{money(quote.accountSetupUsd)}</Row>}
               {quote.priceImpact != null && <Row label="Price impact">{quote.priceImpact.toFixed(2)}%</Row>}
               <Row label="Route">{quote.route.join(", ") || (quote.provider === "vibed" ? "Vibed" : "Jupiter")}</Row>
@@ -366,7 +376,7 @@ export function Trade({ mint }: { mint: string }) {
         <Row label="Minimum received">{amount(quote.minimumOutput)} {outputSymbol}</Row>
         <Row label="Network">{devnet ? "Solana devnet — test funds" : "Solana mainnet"}</Row>
         <Row label="Estimated network fee">{devnet ? "Sponsored by Tare when available" : money(quote.networkFeeUsd)}</Row>
-        {quote.tareFeeUsd != null && <Row label={`Tare fee (${(quote.tareFeeBps ?? 0) / 100}%, included)`}>{money(quote.tareFeeUsd)}</Row>}
+        {quote.tareFeeUsd != null && <Row label={feeLabel(quote)}>{money(quote.tareFeeUsd)}</Row>}
         {quote.accountSetupUsd != null && <Row label="Includes one-time account setup">{money(quote.accountSetupUsd)}</Row>}
         {estimate && <Row label="Suggested tax reserve">{money(estimate.tax)}</Row>}
         <Row label="Wallet">{short(wallet || "")}</Row>

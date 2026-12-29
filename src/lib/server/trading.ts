@@ -121,7 +121,20 @@ async function prepareReviewedSwap({ quote: q, raw, feeAmount }: StoredQuote, wa
   throw new RouteError();
 }
 
-/** Simulates the swap before the user signs, both to catch failures and to set an accurate compute limit. */
+/** Runs the transaction without sending it, so a swap that would fail is caught before the user signs. */
+async function simulate(transaction: string) {
+  const { value } = await rpc<{ value: { err: unknown; logs: string[] | null; unitsConsumed?: number } }>("simulateTransaction", [transaction, {
+    encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed",
+  }]);
+  if (!value.err) return value.unitsConsumed;
+  const detail = JSON.stringify(value.err) + (value.logs ?? []).join(" ");
+  if (/insufficient lamports|InsufficientFundsForRent|InsufficientFundsForFee|AccountNotFound/.test(detail)) {
+    throw new HttpError(400, "Your wallet needs a little more SOL to cover network fees and token accounts.");
+  }
+  throw new RouteError();
+}
+
+/** Simulates the swap both to catch failures and to set an accurate compute limit. */
 async function prepareSwap(input: { build: JupiterBuild; wallet: string; side: "buy" | "sell"; fee: TareFee | null }) {
   const latest = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>("getLatestBlockhash", [{ commitment: "confirmed" }]);
   const { blockhash, lastValidBlockHeight } = latest.value;
@@ -132,17 +145,8 @@ async function prepareSwap(input: { build: JupiterBuild; wallet: string; side: "
     return Buffer.from(bytes).toString("base64");
   };
   const draft = encode(assembleSwap({ ...input, blockhash }));
-  const { value } = await rpc<{ value: { err: unknown; logs: string[] | null; unitsConsumed?: number } }>("simulateTransaction", [draft, {
-    encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed",
-  }]);
-  if (value.err) {
-    const detail = JSON.stringify(value.err) + (value.logs ?? []).join(" ");
-    if (/insufficient lamports|InsufficientFundsForRent|InsufficientFundsForFee|AccountNotFound/.test(detail)) {
-      throw new HttpError(400, "Your wallet needs a little more SOL to cover network fees and token accounts.");
-    }
-    throw new RouteError();
-  }
-  return { transaction: encode(assembleSwap({ ...input, blockhash, unitsConsumed: value.unitsConsumed })), lastValidBlockHeight };
+  const unitsConsumed = await simulate(draft);
+  return { transaction: encode(assembleSwap({ ...input, blockhash, unitsConsumed })), lastValidBlockHeight };
 }
 
 export async function createQuote(request: z.infer<typeof quoteSchema>, wallet: string | null): Promise<Quote> {
@@ -211,6 +215,7 @@ export async function createQuote(request: z.infer<typeof quoteSchema>, wallet: 
     networkFeeUsd: sol.price == null ? null : sol.price * ((request.provider === "jupiter" ? 0.000105 : 0.000005) +
       (opensFeeAccount ? TOKEN_ACCOUNT_RENT_SOL : 0)),
     ...(fee && feeAmount > 0n ? { tareFeeUsd: fromRaw(String(feeAmount), 6), tareFeeBps: fee.bps } : {}),
+    ...(request.provider === "vibed" && raw.feeOut != null ? { tareFeeUsd: fromRaw(String(raw.feeOut), 6) } : {}),
     ...(opensFeeAccount && sol.price != null ? { accountSetupUsd: sol.price * TOKEN_ACCOUNT_RENT_SOL } : {}),
     route, slippageBps,
     expiresAt: Date.now() + 30000,
@@ -253,7 +258,8 @@ export async function buildTrade(id: string, wallet: string) {
     tx = result.transaction;
     fingerprint = result.fingerprint;
     if (!tx || !fingerprint) throw new HttpError(502, "Vibed could not build this transaction.");
-    const minimum = result.quote?.minAmountOut;
+    // Vibed's documented reply only promises the expected amount, so use that if the minimum is missing.
+    const minimum = result.quote?.minAmountOut ?? result.quote?.amountOut;
     if (!minimum || BigInt(minimum) < BigInt(q.minAmountOut)) {
       throw new HttpError(409, "The price changed. Get a new quote before signing.");
     }
@@ -268,6 +274,8 @@ export async function buildTrade(id: string, wallet: string) {
   if (decoded.message.staticAccountKeys[0]?.toBase58() !== wallet) {
     throw new HttpError(502, "The transaction has an unexpected fee payer.");
   }
+  // Jupiter swaps were already simulated while they were being prepared.
+  if (q.provider === "vibed") await simulate(tx);
   const order: OrderData = { quote: q, transaction: tx, fingerprint, lastValidBlockHeight };
   db().prepare("INSERT INTO orders(id,wallet,data,status,created) VALUES(?,?,?,?,?)")
     .run(q.id, wallet, JSON.stringify(order), "built", Date.now());

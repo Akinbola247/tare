@@ -33,7 +33,7 @@ Set secrets with `fly secrets set NAME=value --app <app>`. Other settings are in
 | `VIBED_LIVE_API_KEY` | Yes | `vbd_live_` key for real cards on mainnet |
 | `SUPPORT_EMAIL` | | Shown to customers whose card payment needs a refund |
 | `VIBED_WEBHOOK_SECRET` | Yes | Verifies card updates sent to `/api/webhooks/vibed` |
-| `VIBED_TERMINAL_KEY` | Yes | Optional second trading provider |
+| `VIBED_TERMINAL_KEY` | | Trades through [Vibed's terminal](#vibeds-trading-terminal) first, then Jupiter |
 | `DEVNET_TREASURY_KEY` | Yes | Base64-encoded devnet keypair that pays for test trades. Never use it for real funds |
 
 ## The swap fee
@@ -42,7 +42,19 @@ The fee is a USDC transfer inside the swap transaction, so it's only paid if the
 
 A Solana wallet needs a USDC account before it can receive USDC. If the fee wallet doesn't have one, the first trade that pays a fee opens it. That trader pays a one-time cost of about 0.002 SOL, which is included in their estimated network fee and shown in the quote. To avoid this, send any amount of USDC on Solana mainnet to the fee wallet before launch.
 
-Vibed only accepts a payout wallet that already has a USDC account, so its trading terminal can be connected once the account is open.
+## Vibed's trading terminal
+
+With a terminal key, Tare trades through Vibed first and uses Jupiter if Vibed has no quote. Without one, everything goes through Jupiter.
+
+1. Make sure the payout wallet has a USDC account. Vibed doesn't accept it otherwise. Sending it any amount of USDC on Solana mainnet opens the account.
+2. At [vibed.cards/developers](https://vibed.cards/developers), open the **Terminal** tab. Set the name, the payout wallet, and a fee of 0.3%. Vibed adds 0.2%, so customers pay the same 0.5% as on Jupiter.
+3. Save the key, which starts with `pk_term_`:
+
+   ```sh
+   fly secrets set VIBED_TERMINAL_KEY=... --app tare-solana
+   ```
+
+4. Get a quote with a connected wallet and check that it shows "Tare and Vibed fee". Then make one small purchase and one small sale.
 
 ## Go live on mainnet
 
